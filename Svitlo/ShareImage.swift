@@ -2,6 +2,9 @@ import UIKit
 
 // Картинка з графіком для Telegram / Viber (1080×1350) — як shareImage() на сайті.
 enum ShareImage {
+    static func U(_ s: CGFloat) -> UIFont { UIFont(name: "Unbounded-ExtraBold", size: s) ?? .systemFont(ofSize: s, weight: .heavy) }
+    static func M(_ s: CGFloat, _ w: String = "Bold") -> UIFont { UIFont(name: "Manrope-" + w, size: s) ?? .systemFont(ofSize: s, weight: .bold) }
+
     @MainActor
     static func make(_ store: Store) -> UIImage? {
         let p = store.cur, map = store.dayMap(p.q), t = Date()
@@ -10,8 +13,8 @@ enum ShareImage {
         let B = UIColor(red: 0, green: 0.341, blue: 0.718, alpha: 1)
         let INK = UIColor(red: 0.063, green: 0.071, blue: 0.09, alpha: 1)
         let MUTE = UIColor(red: 0.373, green: 0.4, blue: 0.447, alpha: 1)
-        func U(_ s: CGFloat) -> UIFont { UIFont(name: "Unbounded-ExtraBold", size: s) ?? .systemFont(ofSize: s, weight: .heavy) }
-        func M(_ s: CGFloat, _ w: String = "Bold") -> UIFont { UIFont(name: "Manrope-" + w, size: s) ?? .systemFont(ofSize: s, weight: .bold) }
+        let pn = store.pname(p)
+        let status = "Зараз: " + store.statusLine(p.q).txt.replacingOccurrences(of: " · ", with: ", ")
 
         let fmt = UIGraphicsImageRendererFormat()
         fmt.scale = 1
@@ -32,7 +35,7 @@ enum ShareImage {
             UIColor.white.setFill(); g.fill(CGRect(x: 0, y: 0, width: W, height: H))
             Y.setFill(); g.fill(CGRect(x: 0, y: 0, width: W, height: 250))
             text("💡 Світло · графік відключень", 64, 84, M(30, "ExtraBold"), INK)
-            var title = store.pname(p)
+            var title = pn
             let tf = U(64)
             while (title as NSString).size(withAttributes: [.font: tf]).width > W - 128 && title.count > 3 { title = String(title.dropLast(2)) + "…" }
             text(title, 64, 170, tf, INK)
@@ -76,8 +79,7 @@ enum ShareImage {
             if y < H - 330 { day(1, false) }
             UIColor(red: 0.953, green: 0.957, blue: 0.965, alpha: 1).setFill()
             g.fill(CGRect(x: 0, y: H - 110, width: W, height: 110))
-            let s = store.statusLine(p.q)
-            text("Зараз: " + s.txt.replacingOccurrences(of: " · ", with: ", "), 64, H - 62, M(26, "Medium"), MUTE)
+            text(status, 64, H - 62, M(26, "Medium"), MUTE)
             text(URL(string: SITE)?.host ?? "", W - 64, H - 62, M(26, "Medium"), MUTE, align: .right)
         }
     }

@@ -194,8 +194,11 @@ struct Named: Codable, Identifiable, Hashable { let id: Int; let text: String }
 
 @MainActor
 final class AddrFinder: ObservableObject {
-    @Published var sq = "", tq = "", hq = ""
-    @Published var sl: [Named] = [], tl: [Named] = []
+    @Published var sq = ""
+    @Published var tq = ""
+    @Published var hq = ""
+    @Published var sl: [Named] = []
+    @Published var tl: [Named] = []
     @Published var set: Named? = nil
     @Published var st: Named? = nil
     @Published var houses: [String]? = nil

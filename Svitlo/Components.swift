@@ -240,7 +240,6 @@ struct SwRow: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .top) { if top { Theme.line.frame(height: 1) } }
-        .accessibilityAddTraits(.isToggle)
     }
 }
 
