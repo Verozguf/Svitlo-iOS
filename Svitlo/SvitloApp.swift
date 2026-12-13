@@ -29,14 +29,21 @@ struct Root: View {
     @State private var pull: CGFloat = 0
     @State private var refreshing = false
     @State private var armed = true
+    @State private var hinted = false
     private let PULL: CGFloat = 80
 
     private func onPull(_ y: CGFloat) {
-        pull = max(0, y)
-        if y < 8 { armed = true }
+        if abs(pull - y) > 0.5 { pull = y }
+        if y < 4 { armed = true }
+        // поріг пройдено — легенька вібрація; оновлення почнеться, коли палець відпустять
+        if armed && !refreshing && y > PULL && !hinted { hinted = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        if y < PULL { hinted = false }
+    }
+
+    private func onRelease(_ y: CGFloat) {
         guard armed, !refreshing, y > PULL else { return }
         armed = false
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        hinted = false
         withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { refreshing = true }
         Task {
             let t0 = Date()
@@ -47,6 +54,12 @@ struct Root: View {
             if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { refreshing = false }
         }
+    }
+
+    /// для перевірки в симуляторі (-shotPull 1): запустити оновлення без пальця
+    private func debugPull() {
+        guard UserDefaults.standard.integer(forKey: "shotPull") == 1 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { armed = true; onRelease(PULL + 10) }
     }
 
     var body: some View {
@@ -73,13 +86,11 @@ struct Root: View {
                             .background(Color.clear.frame(height: 1).id("content"), alignment: .top)
                         }
                         // скільки сторінку потягнули вниз понад верх; сама сторінка при цьому стоїть на місці
-                        .background(GeometryReader { p in
-                            Color.clear.preference(key: PullKey.self, value: p.frame(in: .named("page")).minY)
-                        })
+                        .background(alignment: .top) {
+                            PullObserver(onPull: { y in onPull(y) }, onRelease: { y in onRelease(y) }).frame(height: 1)
+                        }
                         .offset(y: -max(0, pull))
                     }
-                    .coordinateSpace(name: "page")
-                    .onPreferenceChange(PullKey.self) { y in onPull(y) }
                     .onChange(of: store.scrollTopTick) { _ in withAnimation { sr.scrollTo("top", anchor: .top) } }
                     .onAppear {
                         // для знімків екрана в CI: -shotScroll 1 прокручує до вмісту вкладки
@@ -115,6 +126,7 @@ struct Root: View {
             .foregroundColor(Theme.ink)
             .animation(.spring(response: 0.55, dampingFraction: 0.75), value: store.ob)
         }
+        .onAppear { debugPull() }
         .task {
             await store.load()
             await store.loadHist()
@@ -135,11 +147,6 @@ struct Root: View {
             if p == .background { Notifier.scheduleBG(); Live.sync(store) }
         }
     }
-}
-
-private struct PullKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// Кружечок зі стрілкою оновлення: під час потягування повертається разом з пальцем, під час оновлення крутиться
