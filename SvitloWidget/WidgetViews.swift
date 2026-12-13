@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 // Вигляд віджетів (спільний із програмою — для перегляду в симуляторі)
 
@@ -58,10 +59,35 @@ struct QState {
 struct Entry: TimelineEntry {
     let date: Date
     let items: [QState]
+    var sel = 0          // який графік показує малий віджет (перемикається кнопкою)
+    var key = ""         // ключ збереженого вибору для цього набору черг
 }
 
 /// Записи на кожну зміну стану і кожні 5 хв на 6 год: колір, відлік і позначка «зараз» оновлюються самі, навіть без інтернету
+/// Ключ і поточний вибір графіка для набору черг віджета
+func widgetSel(_ qs: [(String, String)]) -> (Int, String) {
+    let key = "wsel." + qs.map { $0.0 + "=" + $0.1 }.joined(separator: "|")
+    return (UserDefaults.standard.integer(forKey: key) % max(1, qs.count), key)
+}
+
+/// Кнопка на малому віджеті: показати наступний графік із вибраних у налаштуваннях віджета
+@available(iOS 17.0, *)
+struct NextQueue: AppIntent {
+    static var title: LocalizedStringResource = "Наступний графік"
+    static var isDiscoverable: Bool = false
+    @Parameter(title: "Ключ") var key: String
+    @Parameter(title: "Кількість") var count: Int
+    init() {}
+    init(key: String, count: Int) { self.key = key; self.count = count }
+    func perform() async throws -> some IntentResult {
+        let d = UserDefaults.standard
+        d.set((d.integer(forKey: key) + 1) % max(1, count), forKey: key)
+        return .result()
+    }
+}
+
 func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool) -> Timeline<Entry> {
+    let (sel, key) = widgetSel(qs)
     let now = Date()
     var points: [Date] = [now]
     for (q, _) in qs {
@@ -70,7 +96,7 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool) -> Timeline<En
     let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
     for i in 1...72 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
-    let entries = ts.map { t in Entry(date: t, items: qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }) }
+    let entries = ts.map { t in Entry(date: t, items: qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }, sel: sel, key: key) }
     return Timeline(entries: entries, policy: .after(now.addingTimeInterval(stale ? 10 * 60 : 15 * 60)))
 }
 
@@ -118,7 +144,7 @@ struct WidgetRoot: View {
     let e: Entry
 
     var body: some View {
-        let s0 = e.items.first ?? QState(name: "", q: "3.1", v: -1, since: e.date, next: nil, today: nil, tomorrow: nil, none: true)
+        let s0 = (e.items.indices.contains(e.sel) ? e.items[e.sel] : e.items.first) ?? QState(name: "", q: "3.1", v: -1, since: e.date, next: nil, today: nil, tomorrow: nil, none: true)
         switch fam {
         case .accessoryInline:
             Text(s0.label + (s0.next.map { $0.v != -1 ? " · до " + K.tm($0.t) : "" } ?? ""))
@@ -139,6 +165,21 @@ struct WidgetRoot: View {
                 }
                 .padding(.horizontal, P).padding(.top, P).padding(.bottom, many ? P : P - 2)
                 .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                .overlay(alignment: .topTrailing) {
+                    // кілька графіків, а показано один (малий віджет) — кнопка «наступний»
+                    if !many && e.items.count > 1 && !e.key.isEmpty {
+                        Button(intent: NextQueue(key: e.key, count: e.items.count)) {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundColor(pal.ink)
+                                .frame(width: 26, height: 26)
+                                .background(Circle().fill(pal.ink.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(8)
+                        .accessibilityLabel("Наступний графік")
+                    }
+                }
             }
             .containerBackground(for: .widget) {
                 ZStack { pal.gradient; if SNOW { SnowLayer(seed: wseed(e.date)) } }
@@ -161,7 +202,7 @@ struct SingleView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1)
+                    Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).padding(.trailing, small ? 26 : 0)
                     Text(s.label).font(.system(size: small ? 21 : large ? 30 : 24, weight: .heavy)).foregroundColor(th.ink)
                         .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 2)
                     if s.next != nil {

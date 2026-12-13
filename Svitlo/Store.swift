@@ -61,6 +61,21 @@ final class Store: ObservableObject {
     // MARK: графік
 
     func dayMap(_ q: String) -> [String: DayM] { Sched.dayMap(S.data, q) }
+
+    /// Звідки взято графік черги q на день dk — для підпису під смугою дня
+    func sourceLabel(_ q: String, _ dk: String) -> String? {
+        guard let D = S.data else { return nil }
+        guard let part = [D.yesterday, D.today, D.tomorrow].compactMap({ $0 })
+                .first(where: { $0.date == dk && $0.sourceStatus != "not_published" }) else { return nil }
+        var t: String
+        if part.source == "hoe.com.ua" || D.via == "hoe" { t = "сайт Хмельницькобленерго (hoe.com.ua)" }
+        else if part.queues?[q]?.fixedBy == "hoe.com.ua" { t = "Pixel-Svitla, години уточнено за сайтом обленерго" }
+        else if D.via == nil { t = "Pixel-Svitla напряму (сервер програми не відповідає)" }
+        else { t = "Pixel-Svitla (дописи Хмельницькобленерго)" }
+        if D.via == "stale" { t += " · збережений, джерела зараз мовчать" }
+        if loadErr != nil { t += " · збережений на телефоні" }
+        return "Джерело: " + t
+    }
     func valAt(_ map: [String: DayM], _ t: Date) -> Int { Sched.valAt(map, t) }
     func nextChange(_ map: [String: DayM], _ now: Date) -> Change? { Sched.nextChange(map, now) }
     func prevChange(_ map: [String: DayM], _ now: Date) -> Date { Sched.prevChange(map, now) }

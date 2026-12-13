@@ -28,6 +28,10 @@ struct TodayView: View {
             Seg(items: [(0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay) { _ in store.animTick += 1 }
                 .padding(.vertical, 10)
             Mute(t: K.fdate(d) + (m?.shifted == true ? " · графік змінено" : ""))
+            if let src = store.sourceLabel(p.q, K.key(d)) {
+                Text(src).font(AppFont.manrope(13, .bold)).foregroundColor(Theme.mute)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+            }
             VStack(spacing: 0) {
                 Bar(m: m, size: .big, showNow: store.selDay == 0)
                     .snowCap(10)
