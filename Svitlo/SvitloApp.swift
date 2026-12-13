@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct SvitloApp: App {
@@ -6,6 +7,7 @@ struct SvitloApp: App {
 
     init() {
         AppFont.register()
+        UNUserNotificationCenter.current().delegate = NotifDelegate.shared
         Notifier.register()
     }
 
