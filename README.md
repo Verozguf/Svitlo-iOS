@@ -15,7 +15,7 @@
 ## Як отримати .ipa
 
 Mac не потрібен: після пушу в `main` GitHub Actions (`.github/workflows/build.yml`) збирає
-непідписану `Svitlo.ipa` і публікує реліз `vN`. Завантажте `Svitlo.ipa` з останнього релізу.
+непідписану `Svitlo.ipa` і публікує реліз `vВЕРСІЯ` (версія — `MARKETING_VERSION` у `project.yml`). Завантажте `Svitlo.ipa` з останнього релізу.
 
 Знімки екрана з симулятора робить `.github/workflows/screens.yml` і кладе їх у гілку `ios-shots`.
 Параметри запуску для знімків: `-svitloSeed <base64 JSON>`, `-view today|profs|notif|log`, `-shotScroll 1`,
