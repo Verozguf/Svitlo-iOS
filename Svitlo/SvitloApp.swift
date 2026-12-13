@@ -84,6 +84,7 @@ struct Root: View {
                             .id(store.view)
                             .transition(.opacity)
                             .background(Color.clear.frame(height: 1).id("content"), alignment: .top)
+                            .background(Color.clear.frame(height: 1).id("end"), alignment: .bottom)
                         }
                         // скільки сторінку потягнули вниз понад верх; сама сторінка при цьому стоїть на місці
                         .background(alignment: .top) {
@@ -96,7 +97,7 @@ struct Root: View {
                         // для знімків екрана в CI: -shotScroll 1 прокручує до вмісту вкладки
                         let ss = UserDefaults.standard.integer(forKey: "shotScroll")
                         if ss == 1 || ss == 9 {  // 9 — до самого низу
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { sr.scrollTo("content", anchor: ss == 9 ? .bottom : .top) }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { sr.scrollTo(ss == 9 ? "end" : "content", anchor: ss == 9 ? .bottom : .top) }
                         }
                     }
                 }
