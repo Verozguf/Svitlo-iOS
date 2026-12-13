@@ -1,10 +1,11 @@
 name: iOS
 
 # Збирає програму для iPhone без підпису (.ipa). Підписує її AltStore вашим Apple ID під час встановлення.
+# Хвилини macOS на GitHub рахуються в 10 разів дорожче, тому збірка — лише на main або вручну.
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
     paths-ignore: ['**.md']
 
 permissions:

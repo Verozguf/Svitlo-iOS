@@ -1,11 +1,9 @@
 name: iOS знімки
 
 # Програма в симуляторі iPhone і знімки екрана (світла й темна тема, демо-графік) у гілку ios-shots.
+# Лише вручну (Actions → iOS знімки → Run workflow): хвилини macOS рахуються в 10 разів дорожче.
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/**']
-    paths-ignore: ['**.md']
 permissions:
   contents: write
 jobs:

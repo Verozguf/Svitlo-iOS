@@ -23,7 +23,7 @@
 
 ## Збірка й перевірка
 
-Mac немає: усе на GitHub Actions (macos-15). Пуш у `main` або `claude/**` → збірка `.ipa` і знімки.
+Mac немає: усе на GitHub Actions (macos-15). Хвилини macOS рахуються в 10 разів дорожче (2000 безкоштовних хв на місяць ≈ 200 хв macOS), тож: пуш у `main` → збірка й реліз; на робочій гілці збірку (`build.yml`) і знімки (`screens.yml`) запускати вручну через workflow_dispatch, один раз перед злиттям, а не на кожен пуш.
 Знімки дивитися в гілці `ios-shots` (`git show origin/ios-shots:3-dark.png > x.png`).
 Параметри запуску для знімків: `-svitloSeed <base64 JSON>`, `-view today|profs|notif|log`, `-shotScroll 1`, `-shotDemo 1|2`.
 Встановлення — через AltStore (непідписана збірка, підписує AltStore). Номер збірки = 100 + номер запуску, щоб бути більшим за старі збірки з Svitlo.
