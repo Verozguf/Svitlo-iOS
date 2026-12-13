@@ -17,14 +17,22 @@ enum Live {
         return false
     }
 
-    /// Чи є в цього iPhone Динамічний острів. Відступ зверху в iPhone з островом 59–62 pt,
-    /// з «чубчиком» — 44–50 pt (зокрема 16e), без нього — 20 pt.
+    /// Чи є в цього iPhone Динамічний острів — за моделлю: 14 Pro / Pro Max, усі 15, 16 (крім 16e), 17 (крім 17e).
     static var hasIsland: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
-        let w = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow } ?? UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }.first?.windows.first
-        return (w?.safeAreaInsets.top ?? 0) >= 51
+        var id = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        if id.isEmpty {
+            var u = utsname(); uname(&u)
+            id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        }
+        guard id.hasPrefix("iPhone") else { return false }
+        let n = id.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+        guard n.count == 2 else { return false }
+        switch n[0] {
+        case 15: return n[1] >= 2          // 14 Pro, 14 Pro Max, 15, 15 Plus
+        case 16: return true               // 15 Pro, 15 Pro Max
+        case 17, 18: return n[1] <= 4      // 16 / 17 серії; 16e (17,5) і 17e — з «чубчиком»
+        default: return n[0] > 18
+        }
     }
 
     /// Повертає текст помилки, якщо відлік увімкнути не вдалося (для перемикача в налаштуваннях).
