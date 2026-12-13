@@ -197,7 +197,7 @@ struct DaySection: View {
             }
             .pickerStyle(.segmented)
 
-            Text(Kyiv.dayTitle(start).capitalized).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text({ let t = Kyiv.dayTitle(start); return t.prefix(1).uppercased() + t.dropFirst() }()).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
 
             TimelineView(.periodic(from: .now, by: 60)) { ctx in
                 DayBar(intervals: L, now: offset == 0 ? ctx.date : nil, dayStart: start)
