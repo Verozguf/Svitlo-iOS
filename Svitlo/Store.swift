@@ -39,6 +39,8 @@ final class Store: ObservableObject {
         if !s.profiles.contains(where: { $0.id == s.active }) { s.active = s.profiles.first?.id }
         S = s
         if !su { ob = "first" }
+        // для знімків екрана в CI: simctl launch … -view log
+        if let v = UserDefaults.standard.string(forKey: "view"), ["today", "profs", "notif", "log"].contains(v) { view = v }
     }
 
     func save() {
