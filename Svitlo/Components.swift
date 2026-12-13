@@ -340,7 +340,7 @@ struct NavBar: View {
     let scrollTop: () -> Void
     private let items: [(String, String, String)] = [
         ("today", Icons.bulb, "Графік"), ("profs", Icons.home, "Мої графіки"),
-        ("notif", Icons.bell, "Сповіщення"), ("log", Icons.list, "Журнал"),
+        ("notif", Icons.gear, "Налаштування"), ("log", Icons.list, "Журнал"),
     ]
 
     var body: some View {

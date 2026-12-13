@@ -21,9 +21,6 @@ struct ProfilesView: View {
                 }
                 BigButton(kind: .primary, action: { store.addProfile() }) { Text("Додати графік") }
 
-                H3(t: "Віджет на екран iPhone")
-                WidgetCard()
-
                 H3(t: "Усі черги сьогодні")
                 VStack(spacing: 0) {
                     ForEach(Array(QS.enumerated()), id: \.element) { i, q in
@@ -41,11 +38,6 @@ struct ProfilesView: View {
                         .rise(i + store.S.profiles.count + 2, tick: enter, step: 0.035)
                     }
                 }
-
-                H3(t: "Оформлення")
-                Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
-                    get: { store.S.theme },
-                    set: { v in withAnimation(.easeInOut(duration: 0.35)) { store.S.theme = v }; store.save() }))
             }
         }
         .onAppear { enter += 1 }
