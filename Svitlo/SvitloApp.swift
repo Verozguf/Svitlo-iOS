@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct SvitloApp: App {
@@ -6,6 +7,7 @@ struct SvitloApp: App {
 
     init() {
         AppFont.register()
+        UNUserNotificationCenter.current().delegate = NotifDelegate.shared
         Notifier.register()
     }
 
@@ -24,6 +26,28 @@ struct SvitloApp: App {
 struct Root: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
+    @State private var pull: CGFloat = 0
+    @State private var refreshing = false
+    @State private var armed = true
+    private let PULL: CGFloat = 80
+
+    private func onPull(_ y: CGFloat) {
+        pull = max(0, y)
+        if y < 8 { armed = true }
+        guard armed, !refreshing, y > PULL else { return }
+        armed = false
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { refreshing = true }
+        Task {
+            let t0 = Date()
+            await store.load()
+            await store.loadHist(force: true)
+            // щоб значок не блимнув, крутиться щонайменше 0,8 с
+            let left = 0.8 - Date().timeIntervalSince(t0)
+            if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { refreshing = false }
+        }
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -48,8 +72,14 @@ struct Root: View {
                             .transition(.opacity)
                             .background(Color.clear.frame(height: 1).id("content"), alignment: .top)
                         }
+                        // скільки сторінку потягнули вниз понад верх; сама сторінка при цьому стоїть на місці
+                        .background(GeometryReader { p in
+                            Color.clear.preference(key: PullKey.self, value: p.frame(in: .named("page")).minY)
+                        })
+                        .offset(y: -max(0, pull))
                     }
-                    .refreshable { await store.load() }
+                    .coordinateSpace(name: "page")
+                    .onPreferenceChange(PullKey.self) { y in onPull(y) }
                     .onChange(of: store.scrollTopTick) { _ in withAnimation { sr.scrollTo("top", anchor: .top) } }
                     .onAppear {
                         // для знімків екрана в CI: -shotScroll 1 прокручує до вмісту вкладки
@@ -60,11 +90,19 @@ struct Root: View {
                 }
                 .ignoresSafeArea(edges: [.top, .bottom])
 
+                // значок оновлення виїжджає згори, крутиться, поки йде оновлення, і заїжджає назад
+                PullSpinner(pull: pull, spinning: refreshing)
+                    .offset(y: refreshing ? safeTop + 8 : -48 + min(1, pull / PULL) * (safeTop + 56))
+                    .opacity(refreshing ? 1 : min(1, pull / 30))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                    .zIndex(5)
+
                 VStack(spacing: 10) {
                     ToastView()
-                    NavBar(safeBottom: safeBottom, scrollTop: {})
+                    NavBar(scrollTop: {})
                 }
-                .ignoresSafeArea(edges: .bottom)
 
                 if store.ob != nil {
                     Onboarding(safeTop: safeTop, safeBottom: safeBottom)
@@ -96,5 +134,31 @@ struct Root: View {
             if p == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store) }
         }
+    }
+}
+
+private struct PullKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Кружечок зі стрілкою оновлення: під час потягування повертається разом з пальцем, під час оновлення крутиться
+struct PullSpinner: View {
+    let pull: CGFloat
+    let spinning: Bool
+    @State private var spin = false
+
+    var body: some View {
+        SVGIcon(d: Icons.refresh)
+            .frame(width: 22, height: 22)
+            .foregroundColor(Theme.ink)
+            .rotationEffect(.degrees(spinning ? (spin ? 360 : 0) : Double(pull) * 3))
+            .animation(spinning ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .default, value: spin)
+            .frame(width: 42, height: 42)
+            .background(Circle().fill(Theme.card))
+            .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+            .onChange(of: spinning) { v in spin = v }
+            .accessibilityLabel(spinning ? "Оновлення графіка" : "")
     }
 }

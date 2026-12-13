@@ -372,10 +372,13 @@ struct NavBar: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, safeBottom)
-        .background(.ultraThinMaterial)
-        .background(Theme.bg.opacity(0.86))
-        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+        .padding(.top, 2)
+        // фон тягнеться під смужку «додому» сам — без ручного відступу, який на деяких iPhone подвоювався
+        .background {
+            ZStack { Theme.bg.opacity(0.86); Rectangle().fill(.ultraThinMaterial) }
+                .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+                .ignoresSafeArea(edges: .bottom)
+        }
     }
 }
 

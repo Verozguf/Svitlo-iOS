@@ -53,6 +53,11 @@ final class Notifier {
         store.toast("Надіслано — сповіщення прийде за кілька секунд")
     }
 
+    /// Спрацювати в момент t. Інтервал, а не календарна дата: не залежить від часового поясу телефона
+    static func trigger(_ t: Date) -> UNTimeIntervalNotificationTrigger {
+        UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.timeIntervalSinceNow), repeats: false)
+    }
+
     private func inQuiet(_ q: Quiet, _ m: Int) -> Bool {
         guard q.on, q.from != q.to else { return false }
         return q.from < q.to ? (m >= q.from && m < q.to) : (m >= q.from || m < q.to)
@@ -107,8 +112,7 @@ final class Notifier {
                     n.body = "Через " + (dt >= 60 ? "\(dt / 60) год \(dt % 60) хв" : "\(dt) хв") + " світла не буде до " + fm(o[1] >= 1440 ? 1440 : o[1]) + ". Встигніть зарядити пристрої."
                     n.sound = .default
                     n.threadIdentifier = "lead-" + p.q
-                    let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                    let trig = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    let trig = Notifier.trigger(fire)
                     out.append(UNNotificationRequest(identifier: "lead-\(p.id)-\(k)-\(o[0])", content: n, trigger: trig))
                     count += 1
                     if count > 50 { return out }
@@ -143,9 +147,8 @@ final class Notifier {
                         n.body = "Наступне відключення " + (K.dayDiff(a.t, ch.t) > 0 ? "завтра " : "") + "о " + K.tm(a.t) + " — через " + durM(Int(a.t.timeIntervalSince(ch.t) / 60)) + "."
                     } else { n.body = "Відключень за графіком більше немає." }
                 }
-                let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: ch.t)
                 out.append(UNNotificationRequest(identifier: "flip-\(p.id)-\(Int(ch.t.timeIntervalSince1970))", content: n,
-                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+                                                 trigger: Notifier.trigger(ch.t)))
             }
         }
         return out
@@ -176,8 +179,7 @@ final class Notifier {
                 } else { continue }
                 var trig: UNNotificationTrigger? = nil
                 if inQuiet(N.quiet, K.minute(Date())) {
-                    let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: quietEnd(N.quiet, after: Date()))
-                    trig = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    trig = Notifier.trigger(quietEnd(N.quiet, after: Date()))
                 }
                 c.add(UNNotificationRequest(identifier: id, content: n, trigger: trig))
             }
@@ -217,5 +219,14 @@ final class Notifier {
         let r = BGAppRefreshTaskRequest(identifier: bgID)
         r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(r)
+    }
+}
+
+/// Без цього iOS не показує сповіщення, поки програма відкрита (зокрема тестове)
+final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotifDelegate()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list, .sound])
     }
 }
