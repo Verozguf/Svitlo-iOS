@@ -94,14 +94,16 @@ struct QPart: Codable {
     var outages: [FromTo]?
     var shifted: Bool?
     var previousOutages: [FromTo]?
+    var fixedBy: String?     // «hoe.com.ua» — години цієї черги уточнено за сайтом обленерго
 
-    enum CodingKeys: String, CodingKey { case outages, shifted, previousOutages }
+    enum CodingKeys: String, CodingKey { case outages, shifted, previousOutages, fixedBy }
     /// Терпимо до одного зіпсованого запису: відкидаємо лише його, а не всю чергу чи весь день (як сайт)
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         outages = lossy(c, .outages)
         shifted = try? c.decodeIfPresent(Bool.self, forKey: .shifted)
         previousOutages = lossy(c, .previousOutages)
+        fixedBy = try? c.decodeIfPresent(String.self, forKey: .fixedBy)
     }
 }
 
@@ -133,14 +135,16 @@ struct DayPart: Codable {
     var sourceStatus: String?
     var queues: [String: QPart]?
     var attention: Attention?
+    var source: String?      // «hoe.com.ua» — день узято із сайту обленерго
 
-    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention }
+    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try? c.decodeIfPresent(String.self, forKey: .date)
         sourceStatus = try? c.decodeIfPresent(String.self, forKey: .sourceStatus)
         queues = (try? c.decodeIfPresent([String: Maybe<QPart>].self, forKey: .queues))?.compactMapValues(\.v)
         attention = try? c.decodeIfPresent(Attention.self, forKey: .attention)
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
     }
 }
 

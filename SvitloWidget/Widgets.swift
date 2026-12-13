@@ -66,7 +66,8 @@ struct Provider: AppIntentTimelineProvider {
     func snapshot(for c: PickQueue, in context: Context) async -> Entry {
         if context.isPreview { return sample(context.family == .systemSmall ? 1 : c.list.count) }
         let (doc, s) = await loadDoc()
-        return Entry(date: Date(), items: c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) })
+        let (sel, key) = widgetSel(c.list)
+        return Entry(date: Date(), items: c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }, sel: sel, key: key)
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
         let (doc, s) = await loadDoc()
@@ -93,7 +94,7 @@ struct StatusWidget: Widget {
             WidgetRoot(e: e)
         }
         .configurationDisplayName("Світло")
-        .description("Стан світла, відлік і графік на день. Черги — у «Змінити віджет»: середній покаже два графіки, великий — до чотирьох.")
+        .description("Стан світла, відлік і графік на день. Черги — у «Змінити віджет»: середній покаже два графіки, великий — до чотирьох, а на малому їх перемикає кнопка.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
         .contentMarginsDisabled()
     }
