@@ -14,6 +14,7 @@ struct SvitloWidgets: WidgetBundle {
     var body: some Widget {
         StatusWidget()
         SvitloLive()
+        if #available(iOS 18.0, *) { SvitloControl() }
     }
 }
 
@@ -69,6 +70,7 @@ struct Provider: AppIntentTimelineProvider {
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
         let (doc, s) = await loadDoc()
+        reloadControls()
         return SvitloTimeline(doc, c.list, s)
     }
     func sample(_ n: Int) -> Entry {

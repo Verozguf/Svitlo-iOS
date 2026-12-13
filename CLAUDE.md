@@ -10,7 +10,7 @@
 |---|---|
 | `project.yml` | Проєкт XcodeGen: програма `ua.svitlo.app` (iOS 16) і віджети `ua.svitlo.app.widget` (iOS 17). `.xcodeproj` не в git |
 | `Shared/` | Спільне для програми й віджетів: модель і київський час (`Model.swift`), розрахунок графіка (`Sched.swift`), кольори/шрифти (`Theme.swift`), SVG-іконки, атрибути Live Activity, шрифти Unbounded/Manrope (OFL) |
-| `Svitlo/` | Програма: `Store` (стан, збереження в UserDefaults `svitlo.v1`), `Hero` (верхній блок, гірлянда, сніг), вкладки Графік / Мої графіки / Налаштування (сповіщення, відлік, віджет, оформлення; файл `NotifView`) / Журнал, `Onboarding` (вибір черги й назви, пошук за адресою), `Notifier` (локальні сповіщення, фонове оновлення), `Live` (Live Activity) |
+| `Svitlo/` | Програма (є й кнопка Пункту керування, iOS 18: `SvitloWidget/Control.swift`): `Store` (стан, збереження в UserDefaults `svitlo.v1`), `Hero` (верхній блок, гірлянда, сніг), вкладки Графік / Мої графіки / Налаштування (сповіщення, відлік, віджет, оформлення; файл `NotifView`) / Журнал, `Onboarding` (вибір черги й назви, пошук за адресою), `Notifier` (локальні сповіщення, фонове оновлення), `Live` (Live Activity) |
 | `SvitloWidget/` | `WidgetViews.swift` — вигляд віджетів, як віджет сайту (`public/widget-core.js`): малий/середній/великий, до 4 черг плитками, екран блокування; підключений і до програми для знімків (`-shotWidgets 1`). `Widgets.swift` — налаштування черг, розклад, Live Activity / Динамічний острів |
 | `.github/workflows/build.yml` | Непідписана `Svitlo.ipa`; на `main` — реліз `v<MARKETING_VERSION>` (напр. v1.0.1); версія в `project.yml`: виправлення — остання цифра (1.0.1.1 → 1.0.1.2), помітна нова можливість — передостання з нулем у кінці (1.0.1.2 → 1.0.2.0); остаточно номер підтверджує користувач |
 | `.github/workflows/screens.yml` | Знімки з симулятора (світла/темна тема, демо-графік) у гілку `ios-shots` |
@@ -23,7 +23,7 @@
 
 ## Збірка й перевірка
 
-Mac немає: усе на GitHub Actions (macos-15). Пуш у `main` або `claude/**` → збірка `.ipa` і знімки.
+Mac немає: усе на GitHub Actions (macos-15). Хвилини macOS рахуються в 10 разів дорожче (2000 безкоштовних хв на місяць ≈ 200 хв macOS), тож: пуш у `main` → збірка й реліз; на робочій гілці збірку (`build.yml`) і знімки (`screens.yml`) запускати вручну через workflow_dispatch, один раз перед злиттям, а не на кожен пуш.
 Знімки дивитися в гілці `ios-shots` (`git show origin/ios-shots:3-dark.png > x.png`).
 Параметри запуску для знімків: `-svitloSeed <base64 JSON>`, `-view today|profs|notif|log`, `-shotScroll 1`, `-shotDemo 1|2`.
 Встановлення — через AltStore (непідписана збірка, підписує AltStore). Номер збірки = 100 + номер запуску, щоб бути більшим за старі збірки з Svitlo.
