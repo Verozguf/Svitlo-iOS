@@ -94,6 +94,24 @@ struct QPart: Codable {
     var outages: [FromTo]?
     var shifted: Bool?
     var previousOutages: [FromTo]?
+
+    enum CodingKeys: String, CodingKey { case outages, shifted, previousOutages }
+    /// Терпимо до одного зіпсованого запису: відкидаємо лише його, а не всю чергу чи весь день (як сайт)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outages = lossy(c, .outages)
+        shifted = try? c.decodeIfPresent(Bool.self, forKey: .shifted)
+        previousOutages = lossy(c, .previousOutages)
+    }
+}
+
+private struct Maybe<T: Decodable>: Decodable {
+    let v: T?
+    init(from decoder: Decoder) throws { v = try? decoder.singleValueContainer().decode(T.self) }
+}
+private func lossy(_ c: KeyedDecodingContainer<QPart.CodingKeys>, _ k: QPart.CodingKeys) -> [FromTo]? {
+    guard let a = try? c.decodeIfPresent([Maybe<FromTo>].self, forKey: k) else { return nil }
+    return a.compactMap(\.v)
 }
 
 /// attention буває рядком або { text }
@@ -115,6 +133,15 @@ struct DayPart: Codable {
     var sourceStatus: String?
     var queues: [String: QPart]?
     var attention: Attention?
+
+    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try? c.decodeIfPresent(String.self, forKey: .date)
+        sourceStatus = try? c.decodeIfPresent(String.self, forKey: .sourceStatus)
+        queues = (try? c.decodeIfPresent([String: Maybe<QPart>].self, forKey: .queues))?.compactMapValues(\.v)
+        attention = try? c.decodeIfPresent(Attention.self, forKey: .attention)
+    }
 }
 
 struct Disputed: Codable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // Верхній блок (header#hero): графіки-«пігулки», стан, відлік, лампочка, смужка доби, гірлянда й сніг.
 
@@ -388,9 +389,12 @@ struct Snow: View {
     @State private var fl = Flakes()
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
     var body: some View {
         if !reduce {
-            TimelineView(.animation) { ctx in
+            // 30 кадрів на секунду досить для снігу; в режимі енергозбереження сніг зупиняється
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: lowPower)) { ctx in
                 Canvas { g, size in
                     fl.resize(size)
                     fl.step(ctx.date)
@@ -402,6 +406,9 @@ struct Snow: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
         }
     }
 }
