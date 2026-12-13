@@ -30,6 +30,7 @@ struct TodayView: View {
             Mute(t: K.fdate(d) + (m?.shifted == true ? " · графік змінено" : ""))
             VStack(spacing: 0) {
                 Bar(m: m, size: .big, showNow: store.selDay == 0)
+                    .snowCap(10)
                 Ticks()
             }
             .padding(.top, 10)
@@ -118,6 +119,7 @@ struct SumTile: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.easeOut(duration: 0.3), value: min)
+        .snowCap()
     }
 }
 

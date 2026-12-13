@@ -378,3 +378,29 @@ struct NavBar: View {
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
     }
 }
+
+// Сніжна шапка над смугою й плитками взимку (як .winter ::before на сайті)
+struct SnowCap: ViewModifier {
+    var inset: CGFloat = 6
+    static let d = "M0 13V8c4-6 10-7 15-3 5-6 13-6 18 0 4-5 11-6 16-1 6-7 15-6 20 0 5-5 12-5 16 0 5-6 14-7 19-1 4-4 11-5 16 1V13z"
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if isWinter() {
+                GeometryReader { g in
+                    let w = max(0, g.size.width - inset * 2)
+                    SVGPath.path(SnowCap.d)
+                        .applying(CGAffineTransform(scaleX: w / 120, y: 1))
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.18), radius: 0.5, y: 1)
+                        .frame(width: w, height: 13)
+                        .offset(x: inset, y: -7)
+                }
+                .frame(height: 13)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+extension View {
+    func snowCap(_ inset: CGFloat = 6) -> some View { modifier(SnowCap(inset: inset)) }
+}
