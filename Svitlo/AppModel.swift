@@ -55,6 +55,22 @@ final class AppModel: ObservableObject {
         if let data = d.data(forKey: "cache"), let c = try? JSONDecoder().decode([String: QueueSchedule].self, from: data) {
             schedules = c
         }
+        if AppModel.demo { loadDemo() }
+    }
+
+    // знімки екрана в симуляторі (запуск з аргументом -demo): готовий графік без мережі
+    static let demo = ProcessInfo.processInfo.arguments.contains("-demo")
+    private func loadDemo() {
+        let a = Profile(name: "Дім", queue: "3.1"), b = Profile(name: "Батьки", queue: "4.2")
+        profiles = [a, b]
+        activeID = a.id
+        let day = Kyiv.dayString(Date())
+        schedules = [
+            "3.1": QueueSchedule(queue: "3.1", day: day, today: [Interval(a: 0, b: 180), Interval(a: 360, b: 600), Interval(a: 840, b: 1080)],
+                                 tomorrow: [Interval(a: 480, b: 720)], updated: Date(), fetchedAt: Date(), corrected: true),
+            "4.2": QueueSchedule(queue: "4.2", day: day, today: [Interval(a: 600, b: 780), Interval(a: 1020, b: 1200)],
+                                 tomorrow: nil, updated: Date(), fetchedAt: Date()),
+        ]
     }
 
     private func save<T: Encodable>(_ v: T, _ key: String) {
@@ -62,7 +78,7 @@ final class AppModel: ObservableObject {
     }
 
     func refresh() async {
-        if loading { return }
+        if loading || AppModel.demo { return }
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { error = "Вкажіть ключ API в налаштуваннях"; return }
         guard !profiles.isEmpty else { error = nil; return }

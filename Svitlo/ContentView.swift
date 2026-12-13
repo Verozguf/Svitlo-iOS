@@ -53,7 +53,8 @@ struct ContentView: View {
         .tint(.svBlue)
         .task {
             liveOn = LiveActivityController.running
-            if m.apiKey.isEmpty || m.profiles.isEmpty { showSettings = true }
+            if !AppModel.demo && (m.apiKey.isEmpty || m.profiles.isEmpty) { showSettings = true }
+            if ProcessInfo.processInfo.arguments.contains("-settings") { showSettings = true }
             await m.refresh()
         }
     }
