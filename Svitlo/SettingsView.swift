@@ -10,10 +10,21 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Черга") {
-                    Picker("Моя черга", selection: $queue) {
-                        ForEach(SvitloAPI.queues, id: \.self) { Text($0).tag($0) }
+                Section("Моя черга") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        ForEach(SvitloAPI.queues, id: \.self) { q in
+                            Button { queue = q } label: {
+                                Text(q)
+                                    .font(AppFont.unbounded(17, .medium))
+                                    .foregroundColor(queue == q ? Color(hex: 0x111111) : Theme.ink)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(queue == q ? Theme.y : Theme.card,
+                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.vertical, 6)
                 }
                 Section {
                     SecureField("Вставте ключ", text: $key)
@@ -38,6 +49,8 @@ struct SettingsView: View {
                     Text("Сервер")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
             .navigationTitle("Налаштування")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

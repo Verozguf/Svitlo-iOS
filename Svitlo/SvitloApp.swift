@@ -4,10 +4,13 @@ import SwiftUI
 struct SvitloApp: App {
     @StateObject private var store = Store()
 
+    init() { AppFont.register() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
+                .tint(Theme.b)
         }
     }
 }
