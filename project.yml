@@ -1,0 +1,59 @@
+# Проєкт Xcode генерується з цього файлу (XcodeGen) — на GitHub Actions, див. .github/workflows/ios.yml
+name: Svitlo
+options:
+  bundleIdPrefix: ua.svitlo
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Svitlo:
+    type: application
+    platform: iOS
+    sources:
+      - Svitlo
+      - Shared
+    dependencies:
+      - target: SvitloWidget
+    info:
+      path: Svitlo/Info.plist
+      properties:
+        CFBundleDisplayName: Світло
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [ua.svitlo.refresh]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: Світло
+  SvitloWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - SvitloWidget
+      - Shared
+    info:
+      path: SvitloWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Світло
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app.widget
