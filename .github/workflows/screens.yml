@@ -1,0 +1,55 @@
+name: iOS знімки
+
+# Програма в симуляторі iPhone і знімки екрана (світла й темна тема, демо-графік) у гілку ios-shots.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths-ignore: ['**.md']
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Збірка для симулятора
+        run: |
+          xcodebuild -project Svitlo.xcodeproj -scheme Svitlo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -5
+      - name: Знімки
+        run: |
+          set -x
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k in d for x in d[k] if x['name'].startswith('iPhone 16') and 'Plus' not in x['name'] and 'Pro' not in x['name']))")
+          xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b
+          xcrun simctl status_bar $UDID override --time 9:41 || true
+          APP=build/Build/Products/Debug-iphonesimulator/Svitlo.app
+          xcrun simctl install $UDID $APP
+          mkdir -p shots
+          shot(){ sleep ${2:-12}; xcrun simctl io $UDID screenshot shots/$1.png; }
+          xcrun simctl launch $UDID ua.svitlo.app; shot 1-first 10
+          xcrun simctl terminate $UDID ua.svitlo.app
+          SEED=$(printf '%s' '{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}' | base64)
+          curl -s https://svitlo.svitlo-hm.workers.dev/api/schedule | python3 -c "import json,sys;d=json.load(sys.stdin);[print('DATA',k,(d.get(k) or {}).get('date'),(d.get(k) or {}).get('sourceStatus'),((d.get(k) or {}).get('queues') or {}).get('3.1')) for k in ['yesterday','today','tomorrow']]" || true
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today; shot 2-today; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1; shot 5-demo-on; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 5-demo-off; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1 -shotScroll 1; shot 5-demo-list; xcrun simctl terminate $UDID ua.svitlo.app
+          for v in today profs notif log; do xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view $v -shotScroll 1; shot 4-$v; xcrun simctl terminate $UDID ua.svitlo.app; done
+          xcrun simctl ui $UDID appearance dark
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 3-dark
+          xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1; shot 3-dark-on
+          for f in shots/*.png; do sips -Z 900 $f >/dev/null; done
+          ls -la shots
+      - name: Знімки в гілку ios-shots
+        working-directory: shots
+        run: |
+          git init -q -b ios-shots
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Знімки ${{ github.run_number }} (${{ github.sha }})"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ios-shots

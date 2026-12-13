@@ -1,4 +1,4 @@
-# Проєкт Xcode генерується з цього файлу: `xcodegen generate` (у теці ios/).
+# Проєкт Xcode генерується з цього файлу: `xcodegen generate` (у корені репозиторію).
 # Так у репозиторії немає .xcodeproj, який важко читати й зливати.
 name: Svitlo
 options:

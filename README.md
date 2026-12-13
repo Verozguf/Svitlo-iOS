@@ -14,10 +14,10 @@
 
 ## Як отримати .ipa
 
-Mac не потрібен: після пушу в `ios/**` на `main` GitHub Actions (`.github/workflows/ios.yml`) збирає
-непідписану `Svitlo.ipa` і публікує реліз `ios-N`. Завантажте `Svitlo.ipa` з останнього релізу.
+Mac не потрібен: після пушу в `main` GitHub Actions (`.github/workflows/build.yml`) збирає
+непідписану `Svitlo.ipa` і публікує реліз `vN`. Завантажте `Svitlo.ipa` з останнього релізу.
 
-Знімки екрана з симулятора робить `.github/workflows/ios-screens.yml` і кладе їх у гілку `ios-shots`.
+Знімки екрана з симулятора робить `.github/workflows/screens.yml` і кладе їх у гілку `ios-shots`.
 Параметри запуску для знімків: `-svitloSeed <base64 JSON>`, `-view today|profs|notif|log`, `-shotScroll 1`,
 `-shotDemo 1|2` (тестовий графік: світло є / немає).
 
@@ -34,5 +34,5 @@ Mac не потрібен: після пушу в `ios/**` на `main` GitHub Ac
 
 ```sh
 brew install xcodegen
-cd ios && xcodegen generate && open Svitlo.xcodeproj
+xcodegen generate && open Svitlo.xcodeproj
 ```

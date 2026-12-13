@@ -1,0 +1,9 @@
+.DS_Store
+Svitlo.xcodeproj/
+build/
+build.log
+Payload/
+shots/
+*.ipa
+Svitlo/Info.plist
+SvitloWidget/Info.plist

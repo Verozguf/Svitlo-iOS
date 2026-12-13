@@ -1,0 +1,64 @@
+name: iOS
+
+# Збирає програму для iPhone без підпису (.ipa). Підписує її AltStore вашим Apple ID під час встановлення.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: XcodeGen
+        run: brew install xcodegen
+
+      - name: Проєкт Xcode
+        run: xcodegen generate
+
+      - name: Збірка
+        run: |
+          xcodebuild -version
+          if ! xcodebuild -project Svitlo.xcodeproj -target Svitlo -configuration Release -sdk iphoneos \
+               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+               CURRENT_PROJECT_VERSION=$((100 + ${{ github.run_number }})) build > build.log 2>&1; then
+            grep -E "error:|fatal" -A4 build.log | head -150
+            tail -40 build.log
+            exit 1
+          fi
+          grep -E "warning:" build.log | grep -v "deprecated" | head -30 || true
+          tail -3 build.log
+
+      - name: Пакунок .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Svitlo.app Payload/
+          ls Payload/Svitlo.app/PlugIns
+          zip -qry Svitlo.ipa Payload
+          ls -la Svitlo.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Svitlo-ipa
+          path: Svitlo.ipa
+
+      - name: Реліз
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" Svitlo.ipa \
+            --title "Світло для iPhone · збірка ${{ github.run_number }}" \
+            --notes "Встановлення: завантажте Svitlo.ipa на iPhone → «Поділитися» → AltStore (або AltStore → My Apps → «+»)." \
+            --latest
