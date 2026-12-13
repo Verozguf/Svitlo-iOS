@@ -92,6 +92,10 @@ struct NotifView: View {
             Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
                 get: { store.S.theme },
                 set: { v in withAnimation(.easeInOut(duration: 0.35)) { store.S.theme = v }; store.save() }))
+
+            Mute(t: appVersion, size: 13)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 28).padding(.bottom, 8)
         }
         .sheet(isPresented: $picking) {
             TimeSheet(title: pickTitle, val: $pickVal) { pickSet(pickVal); picking = false }
@@ -101,6 +105,14 @@ struct NotifView: View {
             qTo = K.at(K.key(Date()), store.S.notif.quiet.to)
             Task { await updateStatus() }
         }
+    }
+
+    /// «Світло 1.0.1.3 (збірка 105)» з Info.plist
+    private var appVersion: String {
+        let i = Bundle.main.infoDictionary
+        let v = i?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = i?["CFBundleVersion"] as? String ?? ""
+        return "Світло \(v)" + (b.isEmpty ? "" : " (збірка \(b))")
     }
 
     @ViewBuilder
