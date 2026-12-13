@@ -1,7 +1,7 @@
 import SwiftUI
 import UserNotifications
 
-// Вкладка «Сповіщення» (section#v-notif)
+// Вкладка «Налаштування»: сповіщення, відлік, режим тиші, віджет, оформлення
 struct NotifView: View {
     @EnvironmentObject var store: Store
     @State private var qFrom = Date()
@@ -15,7 +15,8 @@ struct NotifView: View {
         let N = store.S.notif
         let off = !(N.on && store.notifStatus == 1)
         VStack(alignment: .leading, spacing: 0) {
-            H2(t: "Сповіщення")
+            H2(t: "Налаштування")
+            H3(t: "Сповіщення")
             Mute(t: "Програма надішле повідомлення, навіть коли вона закрита.")
                 .padding(.bottom, 14)
             state
@@ -83,6 +84,18 @@ struct NotifView: View {
             }
             Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням.", size: 13)
                 .padding(.top, 14)
+
+            H3(t: "Віджет на екран iPhone")
+            WidgetCard()
+
+            H3(t: "Оформлення")
+            Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
+                get: { store.S.theme },
+                set: { v in withAnimation(.easeInOut(duration: 0.35)) { store.S.theme = v }; store.save() }))
+
+            Mute(t: appVersion, size: 13)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 28).padding(.bottom, 8)
         }
         .sheet(isPresented: $picking) {
             TimeSheet(title: pickTitle, val: $pickVal) { pickSet(pickVal); picking = false }
@@ -92,6 +105,14 @@ struct NotifView: View {
             qTo = K.at(K.key(Date()), store.S.notif.quiet.to)
             Task { await updateStatus() }
         }
+    }
+
+    /// «Світло 1.0.1.3 (збірка 105)» з Info.plist
+    private var appVersion: String {
+        let i = Bundle.main.infoDictionary
+        let v = i?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = i?["CFBundleVersion"] as? String ?? ""
+        return "Світло \(v)" + (b.isEmpty ? "" : " (збірка \(b))")
     }
 
     @ViewBuilder
