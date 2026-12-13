@@ -53,17 +53,18 @@ struct QState {
     let since: Date
     let next: Change?
     let today: DayM?
+    var at: Date = Date()
 
     static func at(_ doc: Doc?, q: String, name: String, _ t: Date) -> QState {
         let map = Sched.dayMap(doc, q)
         let v = Sched.valAt(map, t)
         return QState(name: name, q: q, v: v, since: Sched.prevChange(map, t),
-                      next: v == -1 ? nil : Sched.nextChange(map, t), today: map[K.key(t)])
+                      next: v == -1 ? nil : Sched.nextChange(map, t), today: map[K.key(t)], at: t)
     }
     var who: String { name.isEmpty ? "Черга " + q : name + " · черга " + q }
     var short: String {
         guard let n = next, n.v != -1 else { return v == -1 ? "графіка немає" : "змін більше немає" }
-        return (n.v == 0 ? "дадуть " : "вимкнуть ") + (K.dayDiff(n.t, Date()) > 0 ? "завтра о " : "о ") + K.tm(n.t)
+        return (n.v == 0 ? "дадуть " : "вимкнуть ") + (K.dayDiff(n.t, at) > 0 ? "завтра о " : "о ") + K.tm(n.t)
     }
 }
 
@@ -80,7 +81,9 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], failed: Bool) -> Timeline<E
     for (q, _) in qs {
         for c in Sched.changes(Sched.dayMap(doc, q), from: now, limit: 8) { points.append(c.t) }
     }
-    let ts = Array(Set(points)).sorted().prefix(20)
+    // ще кожні 15 хв на 6 год — щоб рухалась позначка «зараз» на смужці і мінявся день опівночі
+    for i in 1...24 { points.append(now.addingTimeInterval(Double(i) * 900)) }
+    let ts = Array(Set(points)).sorted().prefix(48)
     let entries = ts.map { t in Entry(date: t, items: qs.map { QState.at(doc, q: $0.0, name: $0.1, t) }, failed: failed) }
     return Timeline(entries: entries, policy: .after(now.addingTimeInterval(failed ? 10 * 60 : 30 * 60)))
 }
@@ -217,7 +220,7 @@ struct Tile: View {
                 Text(s.v == -1 ? "Графік ще не опубліковано" : "Змін за графіком більше немає")
                     .font(AppFont.manrope(12, .bold)).lineLimit(2)
             }
-            MiniBar(m: s.today).frame(height: 8).padding(.top, 6)
+            MiniBar(m: s.today, at: s.at).frame(height: 8).padding(.top, 6)
             if failed { Text("немає зв’язку").font(AppFont.manrope(10, .bold)).opacity(0.6).padding(.top, 2) }
         }
         .foregroundColor(Theme.heroInk(s.v))
@@ -228,6 +231,7 @@ struct Tile: View {
 
 struct MiniBar: View {
     let m: DayM?
+    var at: Date = Date()
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -237,7 +241,7 @@ struct MiniBar: View {
                         Theme.b.frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * g.size.width))
                             .offset(x: CGFloat(o[0]) / 1440 * g.size.width)
                     }
-                    Color(hex: 0x111111).frame(width: 2).offset(x: CGFloat(K.minute(Date())) / 1440 * g.size.width - 1)
+                    Color(hex: 0x111111).frame(width: 2).offset(x: CGFloat(K.minute(at)) / 1440 * g.size.width - 1)
                 } else {
                     Color.gray.opacity(0.25)
                 }

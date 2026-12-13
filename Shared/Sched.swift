@@ -61,9 +61,18 @@ enum Sched {
     }
 
 
-    /// той самий документ, що бере сайт
+    /// той самий документ, що бере сайт: свій сервер, а якщо він не відповів — Pixel-Svitla напряму (як load() на сайті)
+    static let dataURL = "https://pixel-svitla.pixel-svitla.workers.dev/api/schedule.json"
+
     static func fetch() async throws -> Doc {
-        guard let url = URL(string: SITE + "/api/schedule") else { throw URLError(.badURL) }
+        if let d = try? await get(SITE + "/api/schedule"), d.today != nil { return d }
+        let d = try await get(dataURL + "?t=\(Int(Date().timeIntervalSince1970 / 60))")
+        guard d.today != nil else { throw URLError(.cannotParseResponse) }
+        return d
+    }
+
+    private static func get(_ s: String) async throws -> Doc {
+        guard let url = URL(string: s) else { throw URLError(.badURL) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (d, r) = try await URLSession.shared.data(for: req)

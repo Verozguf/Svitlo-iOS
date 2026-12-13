@@ -52,7 +52,7 @@ final class Store: ObservableObject {
         if let d = try? JSONEncoder().encode(x) { UserDefaults.standard.set(d, forKey: K_SAVE) }
     }
 
-    var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles[0] }
+    var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles.first ?? Profile(id: "", name: "", q: "3.1") }
     func pname(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name }
 
     var colorScheme: ColorScheme? { S.theme == "light" ? .light : S.theme == "dark" ? .dark : nil }
@@ -98,13 +98,7 @@ final class Store: ObservableObject {
                 S.data = demo; loadErr = nil; S.fetchedAt = Date().timeIntervalSince1970 * 1000
                 return
             }
-            guard let url = URL(string: SITE + "/api/schedule") else { return }
-            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (d, r) = try await URLSession.shared.data(for: req)
-            guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let j = try JSONDecoder().decode(Doc.self, from: d)
-            guard j.today != nil else { throw URLError(.cannotParseResponse) }
+            let j = try await Sched.fetch()
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
             loadErr = nil
@@ -223,9 +217,10 @@ final class Store: ObservableObject {
         if S.active == id { S.active = S.profiles.first?.id }
         save()
         Notifier.shared.reschedule(self)
+        Live.sync(self)
         toast("Графік видалено") { [weak self] in
             guard let self else { return }
-            self.S.profiles = list; self.S.active = active; self.save(); Notifier.shared.reschedule(self)
+            self.S.profiles = list; self.S.active = active; self.save(); Notifier.shared.reschedule(self); Live.sync(self)
         }
     }
 

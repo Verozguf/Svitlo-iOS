@@ -127,7 +127,7 @@ struct ProfCard: View {
     private func commit() {
         guard let i = store.S.profiles.firstIndex(where: { $0.id == p.id }) else { return }
         let v = String(name.trimmingCharacters(in: .whitespaces).prefix(40))
-        if store.S.profiles[i].name != v { store.S.profiles[i].name = v; store.save(); Notifier.shared.reschedule(store) }
+        if store.S.profiles[i].name != v { store.S.profiles[i].name = v; store.save(); Notifier.shared.reschedule(store); Live.sync(store) }
     }
 
     private func setQ(_ q: String) {
@@ -135,7 +135,7 @@ struct ProfCard: View {
         store.S.profiles[i].q = q
         store.animTick += 1
         store.save()
-        Notifier.shared.reschedule(store)
+        Notifier.shared.reschedule(store); Live.sync(store)
     }
 }
 
