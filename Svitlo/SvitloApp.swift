@@ -44,17 +44,23 @@ struct Root: View {
                             .padding(.bottom, 100 + safeBottom)
                             .id(store.view)
                             .transition(.opacity)
+                            .background(Color.clear.frame(height: 1).id("content"), alignment: .top)
                         }
                     }
                     .refreshable { await store.load() }
                     .onChange(of: store.scrollTopTick) { _ in withAnimation { sr.scrollTo("top", anchor: .top) } }
+                    .onAppear {
+                        // для знімків екрана в CI: -shotScroll 1 прокручує до вмісту вкладки
+                        if UserDefaults.standard.integer(forKey: "shotScroll") == 1 {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { sr.scrollTo("content", anchor: .top) }
+                        }
+                    }
                 }
                 .ignoresSafeArea(edges: [.top, .bottom])
 
                 VStack(spacing: 10) {
                     ToastView()
-                    NavBar(scrollTop: {})
-                        .padding(.bottom, safeBottom)
+                    NavBar(safeBottom: safeBottom, scrollTop: {})
                 }
                 .ignoresSafeArea(edges: .bottom)
 

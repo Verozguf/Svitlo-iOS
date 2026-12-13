@@ -336,6 +336,7 @@ struct ToastView: View {
 struct NavBar: View {
     @EnvironmentObject var store: Store
     @Namespace private var ns
+    var safeBottom: CGFloat = 0
     let scrollTop: () -> Void
     private let items: [(String, String, String)] = [
         ("today", Icons.bulb, "Графік"), ("profs", Icons.home, "Мої графіки"),
@@ -371,6 +372,7 @@ struct NavBar: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.bottom, safeBottom)
         .background(.ultraThinMaterial)
         .background(Theme.bg.opacity(0.86))
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }

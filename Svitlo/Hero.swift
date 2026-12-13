@@ -295,13 +295,6 @@ struct Orb: View {
             let w = g.size.width
             let s = w / 188
             ZStack {
-                // сяйво
-                Circle()
-                    .fill(RadialGradient(colors: [.white.opacity(0.75), .white.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.8))
-                    .frame(width: w * 1.6, height: w * 1.6)
-                    .scaleEffect(v == 0 && pulse ? 0.9 : 1)
-                    .opacity(v == 0 ? (pulse ? 0.5 : 1) : 0)
-                    .animation(.easeInOut(duration: 0.6), value: v)
                 // кільце: скільки минуло від попередньої зміни до наступної
                 Circle().stroke(lineWidth: 7 * w / 160).opacity(0.18).padding(6 * w / 160)
                 Circle()
@@ -333,6 +326,16 @@ struct Orb: View {
                 .rotationEffect(.degrees(pop ? -8 : 0))
             }
             .frame(width: w, height: w)
+            .background {
+                // сяйво (не впливає на розмір)
+                Circle()
+                    .fill(RadialGradient(colors: [.white.opacity(0.75), .white.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.8))
+                    .frame(width: w * 1.6, height: w * 1.6)
+                    .scaleEffect(v == 0 && pulse ? 0.9 : 1)
+                    .opacity(v == 0 ? (pulse ? 0.5 : 1) : 0)
+                    .animation(.easeInOut(duration: 0.6), value: v)
+                    .allowsHitTesting(false)
+            }
         }
         .aspectRatio(1, contentMode: .fit)
         .onAppear {
