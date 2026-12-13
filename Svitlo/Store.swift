@@ -33,11 +33,12 @@ final class Store: ObservableObject {
         if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
            let r = try? JSONDecoder().decode(Saved.self, from: d) { s = r }
         s.profiles = s.profiles.filter { QS.contains($0.q) }
-        setup = !s.profiles.isEmpty
-        if !setup { s.profiles = [Profile(id: "tmp", name: "", q: "1.1")] }
+        let su = !s.profiles.isEmpty
+        setup = su
+        if !su { s.profiles = [Profile(id: "tmp", name: "", q: "1.1")] }
         if !s.profiles.contains(where: { $0.id == s.active }) { s.active = s.profiles.first?.id }
         S = s
-        if !setup { ob = "first" }
+        if !su { ob = "first" }
     }
 
     func save() {
