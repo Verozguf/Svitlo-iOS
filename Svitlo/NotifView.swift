@@ -6,6 +6,10 @@ struct NotifView: View {
     @EnvironmentObject var store: Store
     @State private var qFrom = Date()
     @State private var qTo = Date()
+    @State private var picking = false
+    @State private var pickTitle = ""
+    @State private var pickVal = Date()
+    @State private var pickSet: (Date) -> Void = { _ in }
 
     var body: some View {
         let N = store.S.notif
@@ -27,12 +31,24 @@ struct NotifView: View {
             }
             .padding(.top, 12)
 
-            H3(t: "Динамічний острів")
+            let island = Live.hasIsland
+            H3(t: island ? "Динамічний острів" : "Екран блокування")
             Card {
-                SwRow(title: "Відлік на екрані блокування", sub: "І в Динамічному острові: стан світла й таймер до зміни для графіка, вибраного вгорі", on: Binding(
+                SwRow(title: island ? "Відлік у Динамічному острові" : "Відлік на екрані блокування",
+                      sub: island ? "І на екрані блокування: стан світла й таймер до зміни для графіка, вибраного вгорі"
+                                  : "Стан світла й таймер до зміни для графіка, вибраного вгорі. Динамічного острова на цьому iPhone немає, тож відлік видно на екрані блокування і в Центрі сповіщень",
+                      on: Binding(
                     get: { store.S.notif.live },
-                    set: { v in store.S.notif.live = v; store.save(); Live.sync(store, force: true) }), top: false)
-                LivePreview().padding(.top, 6).padding(.bottom, 8)
+                    set: { v in
+                        store.S.notif.live = v; store.save()
+                        if let err = Live.sync(store, force: true) {
+                            store.S.notif.live = false; store.save()
+                            store.toast(err)
+                        } else if v {
+                            store.toast(island ? "Відлік з'явиться в Динамічному острові" : "Відлік з'явиться на екрані блокування")
+                        }
+                    }), top: false)
+                if island { LivePreview().padding(.top, 6).padding(.bottom, 8) }
                 if !Live.supported {
                     Mute(t: "Потрібна iOS 16.2 або новіша і дозвіл: Параметри iPhone → Світло → Live Activities.", size: 13).padding(.bottom, 6)
                 }
@@ -67,6 +83,9 @@ struct NotifView: View {
             }
             Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням.", size: 13)
                 .padding(.top, 14)
+        }
+        .sheet(isPresented: $picking) {
+            TimeSheet(title: pickTitle, val: $pickVal) { pickSet(pickVal); picking = false }
         }
         .onAppear {
             qFrom = K.at(K.key(Date()), store.S.notif.quiet.from)
@@ -113,22 +132,22 @@ struct NotifView: View {
     private func tbox(_ l: String, _ b: Binding<Date>, set: @escaping (Date) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(l).font(AppFont.manrope(14, .bold)).foregroundColor(Theme.mute)
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card2)
-                RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1)
-                Text(K.tm(b.wrappedValue)).font(AppFont.manrope(20, .extraBold).monospacedDigit())
-                // справжній вибір часу лежить зверху прозорим, як input[type=time] на сайті
-                DatePicker("", selection: b, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.timeZone, K.tz)
-                    .environment(\.locale, Locale(identifier: "uk_UA"))
-                    .opacity(0.011)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(x: 2.4, y: 1.3)
-                    .onChange(of: b.wrappedValue) { v in set(v) }
+            Button {
+                pickTitle = l == "З" ? "Тиша з" : "Тиша до"
+                pickVal = b.wrappedValue
+                pickSet = { v in b.wrappedValue = v; set(v) }
+                picking = true
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card2)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1)
+                    Text(K.tm(b.wrappedValue)).font(AppFont.manrope(20, .extraBold).monospacedDigit()).foregroundColor(Theme.ink)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
             }
-            .frame(height: 52)
-            .clipped()
+            .buttonStyle(Press())
+            .accessibilityLabel("\(l == "З" ? "Початок" : "Кінець") тиші, \(K.tm(b.wrappedValue))")
         }
         .frame(maxWidth: .infinity)
     }
@@ -167,5 +186,36 @@ struct LivePreview: View {
             Spacer(minLength: 0)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Вибір часу для режиму тиші: колесо годин і хвилин за київським часом
+struct TimeSheet: View {
+    let title: String
+    @Binding var val: Date
+    let done: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Capsule().fill(Theme.line).frame(width: 40, height: 5).padding(.top, 8)
+            Text(title).font(AppFont.unbounded(18, .medium)).foregroundColor(Theme.ink)
+            DatePicker("", selection: $val, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .environment(\.timeZone, K.tz)
+                .environment(\.locale, Locale(identifier: "uk_UA"))
+            BigButton(kind: .primary, action: done) { Text("Готово") }
+                .padding(.horizontal, 16)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.bg.ignoresSafeArea())
+        .modifier(SheetSize())
+    }
+}
+
+private struct SheetSize: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) { content.presentationDetents([.height(380)]) } else { content }
     }
 }
