@@ -1,0 +1,186 @@
+import Foundation
+import UserNotifications
+import BackgroundTasks
+
+// Сповіщення на iPhone. Сайт шле Web Push із сервера; тут — локальні сповіщення:
+// попередження перед відключенням плануються заздалегідь за графіком,
+// а «графік змінено» і «графік на завтра» програма перевіряє у фоні (iOS сама вирішує, як часто).
+@MainActor
+final class Notifier {
+    static let shared = Notifier()
+    static let bgID = "ua.svitlo.app.refresh"
+
+    private let c = UNUserNotificationCenter.current()
+    var status: UNAuthorizationStatus = .notDetermined
+
+    func refreshStatus() async -> UNAuthorizationStatus {
+        let s = await c.notificationSettings().authorizationStatus
+        status = s
+        return s
+    }
+
+    func enable(_ store: Store) async {
+        do {
+            let ok = try await c.requestAuthorization(options: [.alert, .sound, .badge])
+            _ = await refreshStatus()
+            if !ok {
+                store.toast("Дозвіл на сповіщення не надано. Його можна ввімкнути в Параметрах iPhone → Сповіщення → Світло.")
+                return
+            }
+            store.S.notif.on = true
+            store.save()
+            reschedule(store)
+            Notifier.scheduleBG()
+            store.toast("Сповіщення увімкнено")
+        } catch {
+            store.toast("Не вдалося ввімкнути сповіщення. Спробуйте ще раз.")
+        }
+    }
+
+    func disable(_ store: Store) {
+        store.S.notif.on = false
+        store.save()
+        c.removeAllPendingNotificationRequests()
+        store.toast("Сповіщення вимкнено")
+    }
+
+    func test(_ store: Store) {
+        let n = UNMutableNotificationContent()
+        n.title = "Сповіщення працюють"
+        n.body = "Ви отримаєте повідомлення перед відключенням і коли графік зміниться."
+        n.sound = .default
+        c.add(UNNotificationRequest(identifier: "test", content: n, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
+        store.toast("Надіслано — сповіщення прийде за кілька секунд")
+    }
+
+    private func inQuiet(_ q: Quiet, _ m: Int) -> Bool {
+        guard q.on, q.from != q.to else { return false }
+        return q.from < q.to ? (m >= q.from && m < q.to) : (m >= q.from || m < q.to)
+    }
+
+    /// найближчий кінець тиші після t
+    private func quietEnd(_ q: Quiet, after t: Date) -> Date {
+        var d = K.at(K.key(t), q.to)
+        if d <= t { d = K.addDays(d, 1) }
+        return d
+    }
+
+    private func label(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name + " (" + p.q + ")" }
+
+    /// Перепланувати попередження перед відключеннями (сьогодні й завтра).
+    func reschedule(_ store: Store) {
+        let N = store.S.notif
+        let reqs = buildLead(store)
+        Task {
+            let pend = await c.pendingNotificationRequests()
+            c.removePendingNotificationRequests(withIdentifiers: pend.map(\.identifier).filter { $0.hasPrefix("lead-") })
+            guard store.setup, N.on, N.lead > 0 else { return }
+            for r in reqs { try? await c.add(r) }
+        }
+    }
+
+    private func buildLead(_ store: Store) -> [UNNotificationRequest] {
+        let N = store.S.notif
+        var out: [UNNotificationRequest] = []
+        guard store.setup, N.on, N.lead > 0 else { return out }
+        let now = Date()
+        var count = 0
+        for p in store.S.profiles where p.on {
+            let map = store.dayMap(p.q)
+            for (k, m) in map.sorted(by: { $0.key < $1.key }) {
+                let prevKey = K.key(K.addDays(K.at(k, 0), -1))
+                for o in m.off.sorted(by: { $0[0] < $1[0] }) {
+                    // відключення, що продовжує вчорашнє (з 00:00), не попереджаємо вдруге
+                    if o[0] == 0, let pm = map[prevKey], pm.off.contains(where: { $0[1] >= 1440 }) { continue }
+                    let start = K.at(k, o[0])
+                    var fire = start.addingTimeInterval(-Double(N.lead) * 60)
+                    if fire <= now { continue }
+                    if inQuiet(N.quiet, K.minute(fire)) {
+                        fire = quietEnd(N.quiet, after: fire)
+                        if fire >= start { continue }
+                    }
+                    let dt = Int((start.timeIntervalSince(fire) / 60).rounded())
+                    let n = UNMutableNotificationContent()
+                    n.title = label(p) + ": відключення о " + fm(o[0])
+                    n.body = "Через " + (dt >= 60 ? "\(dt / 60) год \(dt % 60) хв" : "\(dt) хв") + " світла не буде до " + fm(o[1] >= 1440 ? 1440 : o[1]) + ". Встигніть зарядити пристрої."
+                    n.sound = .default
+                    n.threadIdentifier = "lead-" + p.q
+                    let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                    let trig = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    out.append(UNNotificationRequest(identifier: "lead-\(p.id)-\(k)-\(o[0])", content: n, trigger: trig))
+                    count += 1
+                    if count > 50 { return out }
+                }
+            }
+        }
+        return out
+    }
+
+    /// «Графік змінено» / «Графік на завтра» — коли програма помітила зміну у фоні.
+    func notifyChanges(before: Doc?, after: Doc, store: Store) {
+        let N = store.S.notif
+        guard N.on, before != nil else { return }
+        let sb = Notifier.sig(before), sa = Notifier.sig(after)
+        let today = K.key(Date()), tmr = K.key(K.addDays(Date(), 1))
+        for p in store.S.profiles where p.on {
+            for (k, v) in sa {
+                let pr = k.split(separator: "|").map(String.init)
+                guard pr.count == 2, pr[1] == p.q else { continue }
+                let date = pr[0]
+                let o = v.off
+                let list = o.isEmpty ? "відключень немає" : "без світла " + o.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
+                let n = UNMutableNotificationContent()
+                n.sound = .default
+                var id = ""
+                if sb[k] == nil && date == tmr && N.tmr {
+                    n.title = label(p) + ": графік на завтра"; n.body = "Завтра " + list + "."; id = "tmr-" + p.q + "-" + date
+                } else if let b = sb[k], b.sig != v.sig && N.chg {
+                    n.title = label(p) + ": графік змінено"
+                    n.body = (date == today ? "Сьогодні" : date == tmr ? "Завтра" : date) + " " + list + "."
+                    id = "chg-" + p.q + "-" + date
+                } else { continue }
+                var trig: UNNotificationTrigger? = nil
+                if inQuiet(N.quiet, K.minute(Date())) {
+                    let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: quietEnd(N.quiet, after: Date()))
+                    trig = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                }
+                c.add(UNNotificationRequest(identifier: id, content: n, trigger: trig))
+            }
+        }
+    }
+
+    struct Sig { let sig: String; let off: [[Int]] }
+    static func sig(_ D: Doc?) -> [String: Sig] {
+        var o: [String: Sig] = [:]
+        guard let D else { return o }
+        for part in [D.today, D.tomorrow] {
+            guard let part, part.sourceStatus != "not_published", let date = part.date, let qs = part.queues else { continue }
+            for (q, x) in qs {
+                guard let out = x.outages else { continue }
+                o[date + "|" + q] = Sig(sig: out.map { $0.from + "-" + $0.to }.joined(separator: ","),
+                                        off: out.map { [toMin($0.from), toMin($0.to)] })
+            }
+        }
+        return o
+    }
+
+    // MARK: фонове оновлення
+
+    nonisolated static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: bgID, using: nil) { task in
+            guard let task = task as? BGAppRefreshTask else { return }
+            scheduleBG()
+            let work = Task { @MainActor in
+                await Store.shared.load(background: true)
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    nonisolated static func scheduleBG() {
+        let r = BGAppRefreshTaskRequest(identifier: bgID)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+}

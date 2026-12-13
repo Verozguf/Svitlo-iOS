@@ -18,6 +18,12 @@ targets:
     sources:
       - Svitlo
     scheme: {}
+    info:
+      path: Svitlo/Info.plist
+      properties:
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [ua.svitlo.app.refresh]
+        UIUserInterfaceStyle: Automatic
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app

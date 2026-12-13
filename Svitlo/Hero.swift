@@ -1,0 +1,543 @@
+import SwiftUI
+
+// Верхній блок (header#hero): графіки-«пігулки», стан, відлік, лампочка, смужка доби, гірлянда й сніг.
+
+func isWinter(_ d: Date = Date()) -> Bool { [12, 1, 2].contains(K.parts(d).month ?? 0) }
+
+struct Hero: View {
+    @EnvironmentObject var store: Store
+    let safeTop: CGFloat
+    let width: CGFloat
+    @State private var flip = 0
+    @State private var lastS: Int? = nil
+    @State private var swapOn = true
+    @State private var heroSize: CGSize = .zero
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            content(now: ctx.date)
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
+        let p = store.cur
+        let map = store.dayMap(p.q)
+        let v = store.valAt(map, now)
+        let n: Change? = v == -1 ? nil : store.nextChange(map, now)
+        let ink = Theme.heroInk(v), bg = Theme.heroBG(v)
+        let winter = isWinter(now)
+        let pt = max(14, safeTop) + (winter ? 28 : 0)
+
+        VStack(alignment: .leading, spacing: 0) {
+            TopRow(v: v)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(store.pname(p)) · черга \(p.q)")
+                        .font(AppFont.manrope(15, .bold)).opacity(0.85)
+                    Text(store.S.data != nil || store.loadErr != nil ? label(v) : "Завантаження…")
+                        .font(AppFont.unbounded(min(54, max(34, width * 0.095))))
+                        .lineSpacing(-4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                        .modifier(FlipRise(tick: flip))
+                        .accessibilityAddTraits(.isHeader)
+                    Countdown(text: cdText(n, now), width: width)
+                        .padding(.top, 12)
+                    Text(nxText(v, n, now))
+                        .font(AppFont.manrope(17, .bold))
+                        .padding(.top, 8)
+                    let fr = fresh(now)
+                    if !fr.isEmpty {
+                        Text(fr).font(AppFont.manrope(13, .medium)).monospacedDigit().opacity(0.72).padding(.top, 6)
+                    }
+                    if let ny = nyText(now) {
+                        Text(ny)
+                            .font(AppFont.manrope(13, .bold))
+                            .padding(.horizontal, 11).padding(.top, 4).padding(.bottom, 5)
+                            .background(Capsule().fill(ink.opacity(0.13)))
+                            .padding(.top, 8)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Orb(v: v, frac: frac(map, v, n, now), flip: flip)
+                    .frame(width: min(168, max(112, width * 0.32)), height: min(168, max(112, width * 0.32)))
+            }
+            .opacity(swapOn ? 1 : 0)
+            .offset(x: swapOn ? 0 : store.swapDir)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Сьогодні")
+                    Spacer()
+                    Text(K.fdate(now))
+                }
+                .font(AppFont.manrope(14, .bold))
+                .padding(.bottom, 6)
+                Bar(m: map[K.key(now)], size: .hero, showNow: true, ring: ink)
+                Ticks()
+            }
+            .padding(.top, 20)
+
+            if let b = store.banner {
+                HStack(spacing: 10) {
+                    Text(b).font(AppFont.manrope(16, .bold)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Добре") { withAnimation(.easeOut(duration: 0.2)) { store.banner = nil } }
+                        .font(AppFont.manrope(16, .bold))
+                        .padding(.horizontal, 16).frame(minHeight: 36)
+                        .background(Color.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .buttonStyle(Press())
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Theme.red, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, 14)
+                .transition(.asymmetric(insertion: .offset(y: -12).combined(with: .scale(scale: 0.97)).combined(with: .opacity), removal: .opacity))
+            }
+        }
+        .foregroundColor(ink)
+        .padding(.horizontal, 16)
+        .padding(.top, pt)
+        .padding(.bottom, winter ? 40 : 22)
+        .background {
+            ZStack {
+                bg
+                if winter {
+                    Snow(dark: v == 1)
+                    Garland(v: v, pb: v == 1 ? max(0, 4 - Int(now.timeIntervalSince(store.prevChange(map, now)) / 3600)) : 4,
+                            padTop: pt, ink: ink)
+                }
+            }
+            .animation(.easeInOut(duration: 0.5), value: v)
+        }
+        .clipped()
+        .onChange(of: v) { nv in
+            if let l = lastS, l != nv { flip += 1 }
+            lastS = nv
+        }
+        .onAppear { lastS = v }
+        .onChange(of: store.S.active) { _ in
+            swapOn = false
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.42)) { swapOn = true }
+        }
+    }
+
+    private func label(_ v: Int) -> String { v == 0 ? "Світло є" : v == 1 ? "Світла немає" : "Графіка немає" }
+
+    private func cdText(_ n: Change?, _ now: Date) -> String {
+        guard let n else { return "—" }
+        let s = max(0, Int(n.t.timeIntervalSince(now)))
+        return "\(s / 3600):\(pad((s / 60) % 60)):\(pad(s % 60))"
+    }
+
+    private func nxText(_ v: Int, _ n: Change?, _ now: Date) -> String {
+        if let n {
+            let dd = K.dayDiff(n.t, now)
+            if n.v == -1 {
+                return n.t.timeIntervalSince(K.day0(now)) > 36 * 3600 && dd > 1
+                    ? "Відключень до кінця завтра не заплановано"
+                    : (dd > 1 ? "Відключень до кінця завтра не заплановано" : "До кінця доби. Графік на завтра ще не опубліковано")
+            }
+            return (n.v == 0 ? "Увімкнуть " : "Відключення ") + (dd > 0 ? "завтра о " : "о ") + K.tm(n.t)
+        }
+        if v == -1 {
+            return store.loadErr != nil && store.S.data == nil ? "Не вдалося завантажити графік. Перевірте інтернет." : "На сьогодні графік ще не опубліковано."
+        }
+        return "Змін за графіком більше немає"
+    }
+
+    private func fresh(_ now: Date) -> String {
+        guard store.S.data != nil else { return "" }
+        if store.loadErr != nil { return "Немає зв’язку · збережений графік" }
+        let f = store.S.fetchedAt
+        guard f > 0 else { return "" }
+        let mi = Int((now.timeIntervalSince1970 * 1000 - f) / 60000)
+        return mi < 1 ? "Оновлено щойно" : mi < 60 ? "Оновлено \(mi) хв тому" : "Оновлено о " + K.tm(Date(timeIntervalSince1970: f / 1000))
+    }
+
+    private func nyText(_ now: Date) -> String? {
+        let p = K.parts(now), m = p.month ?? 0, d = p.day ?? 0
+        if m == 12 {
+            let n = 32 - d
+            let w = n % 10 == 1 && n % 100 != 11 ? "день" : ([2, 3, 4].contains(n % 10) && ![12, 13, 14].contains(n % 100) ? "дні" : "днів")
+            return n == 1 ? "🎄 Завтра Новий рік!" : "🎄 До Нового року \(n) \(w)"
+        }
+        if m == 1 && d <= 7 { return "🎉 З Новим роком!" }
+        return nil
+    }
+
+    private func frac(_ map: [String: DayM], _ v: Int, _ n: Change?, _ now: Date) -> Double {
+        guard let n else { return 0 }
+        let st = store.prevChange(map, now)
+        let tot = n.t.timeIntervalSince(st)
+        return tot > 0 ? min(1, max(0, now.timeIntervalSince(st) / tot)) : 0
+    }
+}
+
+/// #st: при зміні стану текст «підіймається»
+struct FlipRise: ViewModifier {
+    let tick: Int
+    @State private var on = true
+    func body(content: Content) -> some View {
+        content.opacity(on ? 1 : 0).offset(y: on ? 0 : 12)
+            .onChange(of: tick) { _ in
+                on = false
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.5)) { on = true }
+            }
+    }
+}
+
+// MARK: - Пігулки графіків і пошук
+
+struct TopRow: View {
+    @EnvironmentObject var store: Store
+    let v: Int
+
+    var body: some View {
+        let bg = Theme.heroBG(v)
+        HStack(alignment: .top, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.S.profiles) { p in
+                        let on = p.id == store.S.active
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.3)) { store.selectProfile(p.id) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(store.pname(p)).font(AppFont.manrope(16, .extraBold))
+                                Text(p.q).font(AppFont.manrope(13, .bold))
+                            }
+                            .foregroundColor(on ? bg : nil)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 40)
+                            .background(Capsule().fill(on ? Theme.heroInk(v) : .clear))
+                            .overlay(Capsule().stroke(Theme.heroInk(v), lineWidth: 2))
+                            .opacity(on ? 1 : 0.75)
+                        }
+                        .buttonStyle(Press())
+                    }
+                    Button { store.addProfile() } label: {
+                        Text("+").font(AppFont.manrope(22, .bold))
+                            .frame(width: 40, height: 40)
+                            .overlay(Circle().stroke(Theme.heroInk(v), lineWidth: 2))
+                            .opacity(0.75)
+                    }
+                    .buttonStyle(Press())
+                    .accessibilityLabel("Додати графік")
+                }
+                .padding(.vertical, 4).padding(.horizontal, 2)
+            }
+            .padding(.bottom, 8)
+            Button { store.addProfile(find: true) } label: {
+                SVGIcon(d: Icons.search, width: 2.4)
+                    .frame(width: 19, height: 19)
+                    .frame(width: 40, height: 40)
+                    .overlay(Circle().stroke(Theme.heroInk(v), lineWidth: 2))
+                    .opacity(0.85)
+            }
+            .buttonStyle(Press(scale: 0.88))
+            .padding(.top, 4)
+            .accessibilityLabel("Знайти чергу за адресою")
+        }
+    }
+}
+
+// MARK: - Відлік: кожна цифра, що змінилась, «падає» згори
+
+struct Countdown: View {
+    let text: String
+    let width: CGFloat
+
+    var body: some View {
+        let long = text.count > 7
+        let size = long ? min(56, max(34, width * 0.10)) : min(68, max(42, width * 0.125))
+        HStack(spacing: 0) {
+            ForEach(Array(text.enumerated()), id: \.offset) { i, c in
+                Text(String(c))
+                    .id("\(i)-\(c)")
+                    .transition(.asymmetric(insertion: .offset(y: -size * 0.4).combined(with: .opacity), removal: .identity))
+            }
+        }
+        .font(AppFont.unbounded(size, .medium).monospacedDigit())
+        .tracking(-size * 0.03)
+        .lineLimit(1)
+        .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.4), value: text)
+        .accessibilityElement()
+        .accessibilityLabel(text == "—" ? "" : "Залишилося " + text)
+    }
+}
+
+// MARK: - Лампочка в кільці
+
+struct SVGShape: Shape {
+    let d: String
+    let box: CGRect
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width / box.width, rect.height / box.height)
+        let t = CGAffineTransform(translationX: -box.minX, y: -box.minY).concatenating(CGAffineTransform(scaleX: s, y: s))
+        return SVGPath.path(d).applying(t)
+    }
+}
+
+struct Orb: View {
+    let v: Int
+    let frac: Double
+    let flip: Int
+    @State private var pulse = false
+    @State private var pop = false
+
+    private let B = CGRect(x: -34, y: -18, width: 188, height: 196)
+    private let glass = "M60 22c-25 0-42 19-42 42 0 16 8 26 16 35 5 6 8 11 8 18v6h36v-6c0-7 3-12 8-18 8-9 16-19 16-35 0-23-17-42-42-42z"
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            let s = w / 188
+            ZStack {
+                // сяйво
+                Circle()
+                    .fill(RadialGradient(colors: [.white.opacity(0.75), .white.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.8))
+                    .frame(width: w * 1.6, height: w * 1.6)
+                    .scaleEffect(v == 0 && pulse ? 0.9 : 1)
+                    .opacity(v == 0 ? (pulse ? 0.5 : 1) : 0)
+                    .animation(.easeInOut(duration: 0.6), value: v)
+                // кільце: скільки минуло від попередньої зміни до наступної
+                Circle().stroke(lineWidth: 7 * w / 160).opacity(0.18).padding(6 * w / 160)
+                Circle()
+                    .trim(from: 0, to: frac)
+                    .stroke(style: StrokeStyle(lineWidth: 7 * w / 160, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(6 * w / 160)
+                    .animation(.easeInOut(duration: 0.6), value: frac)
+                // лампочка
+                ZStack {
+                    if v == 0 {
+                        SVGShape(d: "M60 4v12M18 22l9 9M102 22l-9 9M4 64h12M116 64h-12", box: B)
+                            .stroke(style: StrokeStyle(lineWidth: 6 * s, lineCap: .round))
+                            .scaleEffect(pulse ? 1.07 : 1, anchor: UnitPoint(x: 94 / 188, y: 82 / 196))
+                            .opacity(pulse ? 0.75 : 1)
+                    }
+                    SVGShape(d: glass, box: B).fill(v == 0 ? Color(hex: 0xfff8c4) : v == 1 ? Color(hex: 0x9fb3cf) : Color(hex: 0xe6e6e6))
+                    SVGShape(d: glass, box: B).stroke(lineWidth: 5 * s)
+                    SVGShape(d: "M38 52c3-10 10-16 19-18", box: B)
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 6 * s, lineCap: .round))
+                    SVGShape(d: "M50 123V96l10-14 10 14v27", box: B)
+                        .stroke(style: StrokeStyle(lineWidth: 4 * s, lineJoin: .round))
+                    SVGShape(d: "M44 123h32a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4H44a4 4 0 0 1-4-4v-2a4 4 0 0 1 4-4z", box: B)
+                    SVGShape(d: "M46 136h28a4 4 0 0 1 4 4v1a4 4 0 0 1-4 4H46a4 4 0 0 1-4-4v-1a4 4 0 0 1 4-4z", box: B).opacity(0.8)
+                    SVGShape(d: "M50 148h20l-4 8H54z", box: B)
+                }
+                .frame(width: w, height: w)
+                .scaleEffect(pop ? 0.7 : 1)
+                .rotationEffect(.degrees(pop ? -8 : 0))
+            }
+            .frame(width: w, height: w)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { pulse = true }
+        }
+        .onChange(of: flip) { _ in
+            pop = true
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.45)) { pop = false }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Сніг (грудень — лютий)
+
+final class Flakes {
+    struct F { var x, y, r, v, sw, sa, ss, a: CGFloat }
+    var f: [F] = []
+    var size: CGSize = .zero
+    var last: Date? = nil
+
+    func mk(_ y: CGFloat?) -> F {
+        let r = 0.6 + pow(CGFloat.random(in: 0...1), 2.4) * 2.8
+        return F(x: CGFloat.random(in: 0...max(1, size.width)), y: y ?? CGFloat.random(in: 0...max(1, size.height)), r: r,
+                 v: 12 + r * 11 + CGFloat.random(in: 0...8), sw: CGFloat.random(in: 0...6.28),
+                 sa: 0.4 + CGFloat.random(in: 0...1.2), ss: 0.4 + CGFloat.random(in: 0...0.9), a: 0.45 + CGFloat.random(in: 0...0.5))
+    }
+    func resize(_ s: CGSize) {
+        guard s != size else { return }
+        size = s
+        let n = Int(min(90, s.width * s.height / 2600))
+        while f.count < n { f.append(mk(nil)) }
+        if f.count > n { f.removeLast(f.count - n) }
+    }
+    func step(_ t: Date) {
+        let dt = CGFloat(min(0.05, t.timeIntervalSince(last ?? t)))
+        last = t
+        for i in f.indices {
+            f[i].y += f[i].v * dt
+            f[i].sw += f[i].ss * dt
+            f[i].x += sin(f[i].sw) * f[i].sa * dt * 10
+            if f[i].y - f[i].r > size.height { f[i] = mk(-4) }
+            if f[i].x < -4 { f[i].x = size.width + 4 } else if f[i].x > size.width + 4 { f[i].x = -4 }
+        }
+    }
+}
+
+struct Snow: View {
+    let dark: Bool
+    @State private var fl = Flakes()
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        if !reduce {
+            TimelineView(.animation) { ctx in
+                Canvas { g, size in
+                    fl.resize(size)
+                    fl.step(ctx.date)
+                    for f in fl.f {
+                        g.opacity = Double(f.a * (dark ? 0.75 : 1))
+                        g.fill(Path(ellipseIn: CGRect(x: f.x - f.r, y: f.y - f.r, width: f.r * 2, height: f.r * 2)), with: .color(.white))
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+// MARK: - Гірлянда: світиться, коли світло є; від павербанка — коли немає
+
+struct Garland: View {
+    let v: Int
+    let pb: Int        // заряд павербанка, 0…4
+    let padTop: CGFloat
+    let ink: Color
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private let C: [Color] = [Color(hex: 0xff5a5a), Color(hex: 0xffd23f), Color(hex: 0x45e08f), Color(hex: 0x5aa8ff), Color(hex: 0xff8ad8)]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce)) { ctx in
+            Canvas { g, size in draw(g, size, ctx.date.timeIntervalSinceReferenceDate) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private struct Run { let path: Path; let yAt: (CGFloat) -> CGFloat }
+
+    private func run(_ xa: CGFloat, _ xb: CGFloat, _ Y: CGFloat) -> Run {
+        let y0: CGFloat = 4, sg: CGFloat = 10
+        let len = xb - xa, n = max(1, Int((len / 86).rounded())), seg = len / CGFloat(n)
+        var p = Path()
+        p.move(to: CGPoint(x: xa, y: Y + y0))
+        for i in 0..<n {
+            p.addQuadCurve(to: CGPoint(x: xa + CGFloat(i + 1) * seg, y: Y + y0),
+                           control: CGPoint(x: xa + (CGFloat(i) + 0.5) * seg, y: Y + y0 + 2 * sg))
+        }
+        let yAt: (CGFloat) -> CGFloat = { x in
+            let k = min(CGFloat(n - 1), floor((x - xa) / seg))
+            let t = (x - xa - k * seg) / seg
+            return Y + y0 + sg * 4 * t * (1 - t)
+        }
+        return Run(path: p, yAt: yAt)
+    }
+
+    /// хвилі з CSS: tw (0.95↔0.35), tw2 (1↔0.7), twd (0.42↔0.15)
+    private func wave(_ t: Double, _ period: Double, _ delay: Double, _ hi: Double, _ lo: Double) -> Double {
+        let ph = (t + delay).truncatingRemainder(dividingBy: period) / period
+        let k = (1 - cos(ph * 2 * .pi)) / 2      // 0 → 1 → 0
+        return hi + (lo - hi) * k
+    }
+
+    private func draw(_ g: GraphicsContext, _ size: CGSize, _ time: Double) {
+        let W = size.width, H = size.height
+        let E = W - 34, L: CGFloat = 3, step: CGFloat = 25, y0: CGFloat = 4
+        let T = max(0, padTop - 28), B = H - 36
+        let top = run(L, W + 6, T), bot = run(L, E, B)
+        var wire = top.path
+        wire.move(to: CGPoint(x: L, y: T + y0))
+        wire.addCurve(to: CGPoint(x: L, y: B + y0), control1: CGPoint(x: L - 3, y: T + y0 + 30), control2: CGPoint(x: L + 3, y: B + y0 - 30))
+        wire.addPath(bot.path)
+        wire.move(to: CGPoint(x: E, y: B + y0))
+        wire.addCurve(to: CGPoint(x: E + 12, y: B + y0 + 14), control1: CGPoint(x: E + 8, y: B + y0), control2: CGPoint(x: E + 6, y: B + y0 + 12))
+        g.stroke(wire, with: .color(ink.opacity(0.45)), lineWidth: 1.4)
+
+        var pts: [CGPoint] = []
+        var x = W - step / 2
+        while x > L + 8 { pts.append(CGPoint(x: x, y: top.yAt(x))); x -= step }
+        x = L + step / 2
+        while x < E - 6 { pts.append(CGPoint(x: x, y: bot.yAt(x))); x += step }
+
+        // ореоли
+        for (i, p) in pts.enumerated() {
+            let c = C[i % C.count]
+            let d = -((Double(i) * 0.37).truncatingRemainder(dividingBy: 2.6))
+            var a: Double
+            switch v {
+            case 0: a = reduce ? 0.95 : wave(time, 2.6, -d, 0.95, 0.35)
+            case 1:
+                a = reduce ? 0.4 : wave(time, pb == 1 ? 6 : 4.6, -d, 0.42, 0.15)
+                if pb == 2 { a = min(a, 0.3) } else if pb == 1 { a = min(a, 0.2) } else if pb == 0 { a = 0 }
+            default: a = 0
+            }
+            if a <= 0.01 { continue }
+            let r: CGFloat = 15
+            let grad = Gradient(stops: [.init(color: c.opacity(0.9), location: 0), .init(color: c.opacity(0.35), location: 0.45), .init(color: c.opacity(0), location: 1)])
+            var gg = g
+            gg.opacity = a
+            gg.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y + 10 - r, width: 2 * r, height: 2 * r)),
+                    with: .radialGradient(grad, center: CGPoint(x: p.x, y: p.y + 10), startRadius: 0, endRadius: r))
+        }
+        // лампочки
+        for (i, p) in pts.enumerated() {
+            let d = -((Double(i) * 0.37).truncatingRemainder(dividingBy: 2.6))
+            let rot = Double((i * 37) % 17 - 8)
+            var c = C[i % C.count]
+            var a: Double = 1
+            switch v {
+            case 0: a = reduce ? 1 : wave(time, 2.6, -d, 1, 0.7)
+            case 1: a = pb == 0 ? 0.55 : pb == 1 ? 0.55 : 0.72; if pb == 0 { c = Color(hex: 0x6e7686) }
+            default: c = Color(hex: 0x8a91a0); a = 0.7
+            }
+            var lg = g
+            lg.translateBy(x: p.x, y: p.y)
+            lg.rotate(by: .degrees(rot))
+            lg.opacity = 1
+            lg.fill(Path(roundedRect: CGRect(x: -2.2, y: 0, width: 4.4, height: 4.4), cornerRadius: 1), with: .color(ink.opacity(0.55)))
+            var bl = lg
+            bl.opacity = a
+            bl.fill(Path(ellipseIn: CGRect(x: -4.2, y: 10.5 - 6.4, width: 8.4, height: 12.8)), with: .color(c))
+            var hl = lg
+            hl.opacity = 0.55
+            hl.fill(Path(ellipseIn: CGRect(x: -1.3 - 1.1, y: 8.4 - 2, width: 2.2, height: 4)), with: .color(.white))
+        }
+        // розетка або павербанк
+        let X = E + 12, Y = B + y0 + 8
+        if v != 1 {
+            var s = g
+            s.translateBy(x: X, y: Y)
+            s.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 18, height: 18), cornerRadius: 5), with: .color(Color(hex: 0x1b1e24)))
+            s.stroke(Path(roundedRect: CGRect(x: 0, y: 0, width: 18, height: 18), cornerRadius: 5), with: .color(.white.opacity(0.75)), lineWidth: 1.3)
+            s.fill(Path(roundedRect: CGRect(x: 2.5, y: 2.5, width: 13, height: 13), cornerRadius: 6.5), with: .color(Color(hex: 0x3a3f49)))
+            for cx in [6.0, 12.0] {
+                s.fill(Path(ellipseIn: CGRect(x: cx - 1.7, y: 9 - 1.7, width: 3.4, height: 3.4)), with: .color(Color(hex: 0x050608)))
+            }
+        } else {
+            var s = g
+            s.translateBy(x: X, y: Y - 1)
+            s.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 19, height: 20), cornerRadius: 4), with: .color(Color(hex: 0x2a3242)))
+            s.stroke(Path(roundedRect: CGRect(x: 0, y: 0, width: 19, height: 20), cornerRadius: 4), with: .color(.white.opacity(0.5)), lineWidth: 1)
+            s.fill(SVGPath.path("M10.5 4 7 10.5h3l-1 5 3.8-6.8H9.6z"), with: .color(pb == 0 ? Color(hex: 0x5b6475) : Color(hex: 0xffd23f)))
+            let blink = reduce ? false : Int(time / 0.7) % 2 == 0
+            for i in 1...4 {
+                var col = Color(hex: 0x45e08f), op = 1.0
+                if i > pb { col = Color(hex: 0x5b6475); op = 0.6 }
+                if pb == 2 && i <= 2 { col = Color(hex: 0xffd23f) }
+                if pb == 1 && i == 1 { col = Color(hex: 0xff5a5a) }
+                if i == pb && blink { op = 0.15 }
+                var l = s
+                l.opacity = op
+                l.fill(Path(roundedRect: CGRect(x: 3.2 + CGFloat(i - 1) * 3.4, y: 16, width: 2.4, height: 2), cornerRadius: 0.6), with: .color(col))
+            }
+        }
+    }
+}

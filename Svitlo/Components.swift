@@ -1,0 +1,379 @@
+import SwiftUI
+
+// Спільні елементи сторінки: смужка доби, перемикач-сегменти, вимикач, кнопки, тост, нижнє меню.
+
+let EASE = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)
+func spring(_ d: Double = 0.45) -> Animation { .spring(response: d, dampingFraction: 0.68) }
+
+// MARK: - Смужка доби
+
+enum BarSize { case hero, big, sm, normal
+    var h: CGFloat { switch self { case .big: return 50; case .sm: return 20; default: return 34 } }
+    var r: CGFloat { switch self { case .big: return 14; case .sm: return 6; default: return 10 } }
+}
+
+struct Bar: View {
+    @EnvironmentObject var store: Store
+    let m: DayM?
+    var size: BarSize = .normal
+    var showNow = false
+    var ring: Color? = nil
+    @State private var grown = true
+    @State private var shimmer = false
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                if let m {
+                    Theme.y
+                    ForEach(Array(m.was.enumerated()), id: \.offset) { _, o in
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(Theme.red, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                            .frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * w), height: size.h)
+                            .offset(x: CGFloat(o[0]) / 1440 * w)
+                    }
+                    ForEach(Array(m.off.enumerated()), id: \.offset) { _, o in
+                        Theme.b
+                            .frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * w), height: size.h)
+                            .scaleEffect(x: grown ? 1 : 0.001, y: 1, anchor: .leading)
+                            .offset(x: CGFloat(o[0]) / 1440 * w)
+                    }
+                    if size != .sm {
+                        ForEach(1..<8, id: \.self) { i in
+                            Color.black.opacity(0.22).frame(width: 1, height: size.h)
+                                .offset(x: w * CGFloat(i) / 8 - 1)
+                        }
+                    }
+                } else {
+                    Stripes()
+                    if store.S.data == nil && store.loadErr == nil {
+                        LinearGradient(colors: [.gray.opacity(0.12), .gray.opacity(0.25), .gray.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+                            .offset(x: shimmer ? w : -w)
+                            .onAppear { withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { shimmer = true } }
+                    }
+                }
+            }
+            .frame(width: w, height: size.h, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: size.r, style: .continuous))
+            .overlay {
+                if let ring { RoundedRectangle(cornerRadius: size.r, style: .continuous).stroke(ring, lineWidth: 2) }
+            }
+            .overlay(alignment: .topLeading) {
+                if showNow, m != nil {
+                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color(hex: 0x111111))
+                            .frame(width: 4, height: size.h + 4)
+                            .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 2))
+                            .offset(x: CGFloat(K.minute(ctx.date)) / 1440 * w - 2, y: -2)
+                            .animation(.easeInOut(duration: 0.6), value: K.minute(ctx.date))
+                    }
+                }
+            }
+        }
+        .frame(height: size.h)
+        .onChange(of: store.animTick) { _ in grow() }
+        .onAppear { grow() }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+    }
+
+    private var label: String {
+        guard let m else { return store.S.data == nil ? "Графік завантажується" : "Графік ще не опубліковано" }
+        return m.off.isEmpty ? "Відключень немає" : "Без світла " + m.off.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
+    }
+
+    private func grow() {
+        grown = false
+        withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.7)) { grown = true }
+    }
+}
+
+struct Ticks: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(stride(from: 0, through: 24, by: 3)), id: \.self) { h in
+                Text(pad(h))
+                if h < 24 { Spacer(minLength: 0) }
+            }
+        }
+        .font(AppFont.manrope(13, .medium).monospacedDigit())
+        .opacity(0.7)
+        .padding(.top, 5)
+        .accessibilityHidden(true)
+    }
+}
+
+struct Stripes: View {
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color.gray.opacity(0.08)))
+            var x: CGFloat = -size.height
+            while x < size.width + size.height {
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: size.height))
+                p.addLine(to: CGPoint(x: x + size.height, y: 0))
+                p.addLine(to: CGPoint(x: x + size.height + 8, y: 0))
+                p.addLine(to: CGPoint(x: x + 8, y: size.height))
+                p.closeSubpath()
+                ctx.fill(p, with: .color(Color.gray.opacity(0.2)))
+                x += 16
+            }
+        }
+    }
+}
+
+// MARK: - Сегменти з «повзунком», що переїжджає пружиною
+
+struct Seg<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var sel: T
+    var onChange: ((T) -> Void)? = nil
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(items.indices, id: \.self) { idx in
+                let it = items[idx]
+                Button {
+                    guard sel != it.0 else { return }
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.65)) { sel = it.0 }
+                    onChange?(it.0)
+                } label: {
+                    Text(it.1)
+                        .font(AppFont.manrope(16, .bold))
+                        .foregroundColor(Theme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if sel == it.0 {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Theme.card2)
+                                    .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "th", in: ns)
+                            }
+                        }
+                }
+                .buttonStyle(Press())
+            }
+        }
+        .padding(4)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// натискання: кнопка трохи зменшується (button:active{transform:scale(.96)})
+struct Press: ButtonStyle {
+    var scale: CGFloat = 0.96
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.18), value: configuration.isPressed)
+    }
+}
+
+enum BigKind { case plain, primary, blue, danger }
+
+/// .big кнопка сайту: на всю ширину, 58 pt, радіус 18
+struct BigButton<Label: View>: View {
+    var kind: BigKind = .plain
+    var height: CGFloat = 58
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .font(AppFont.manrope(17, .bold))
+                .foregroundColor(fg)
+                .frame(maxWidth: .infinity, minHeight: height)
+                .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Press())
+    }
+    private var fg: Color { kind == .primary ? Theme.bg : kind == .blue ? .white : kind == .danger ? Theme.danger : Theme.ink }
+    private var bg: Color { kind == .primary ? Theme.ink : kind == .blue ? Theme.b : Theme.card }
+}
+
+// MARK: - Вимикач (.sw)
+
+struct Toggle2: View {
+    @Binding var on: Bool
+    var disabled = false
+    var body: some View {
+        ZStack(alignment: on ? .trailing : .leading) {
+            Capsule().fill(on ? Color(hex: 0x2fb84f) : Color.ld(0xd5d9e0, 0x3a404c))
+            Circle().fill(.white).frame(width: 26, height: 26).shadow(color: .black.opacity(0.3), radius: 1.5, y: 1).padding(3)
+        }
+        .frame(width: 52, height: 32)
+        .opacity(disabled ? 0.4 : 1)
+        .animation(.easeInOut(duration: 0.2), value: on)
+    }
+}
+
+struct SwRow: View {
+    let title: String
+    var sub: String? = nil
+    @Binding var on: Bool
+    var top = true
+    var disabled = false
+    var changed: (() -> Void)? = nil
+
+    var body: some View {
+        Button {
+            guard !disabled else { return }
+            on.toggle(); changed?()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(AppFont.manrope(16, .medium))
+                    if let sub { Text(sub).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle2(on: $on, disabled: disabled)
+            }
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { if top { Theme.line.frame(height: 1) } }
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+struct Dot: View {
+    let v: Int
+    var size: CGFloat = 12
+    var body: some View {
+        Circle().fill(v == 1 ? Theme.b : v == -1 ? Theme.mute : Theme.y)
+            .frame(width: size, height: size)
+            .overlay(Circle().stroke(Color.black.opacity(0.12), lineWidth: 2))
+    }
+}
+
+struct Card<C: View>: View {
+    var pad: CGFloat = 16
+    @ViewBuilder let content: () -> C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .padding(.horizontal, pad).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+struct H2: View {
+    let t: String
+    var body: some View { Text(t).font(AppFont.unbounded(26)).padding(.bottom, 6) }
+}
+struct H3: View {
+    let t: String
+    var body: some View { Text(t).font(AppFont.unbounded(18)).padding(.top, 26).padding(.bottom, 10) }
+}
+struct Mute: View {
+    let t: String
+    var size: CGFloat = 14
+    var body: some View { Text(t).font(AppFont.manrope(size, .medium)).foregroundColor(Theme.mute) }
+}
+
+/// поява знизу з затримкою (анімація rise)
+struct Rise: ViewModifier {
+    let i: Int
+    var step = 0.04
+    let tick: Int
+    @State private var on = true
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 1 : 0)
+            .offset(y: on ? 0 : 12)
+            .onChange(of: tick) { _ in run() }
+            .onAppear { run() }
+    }
+    private func run() {
+        on = false
+        withAnimation(EASE.delay(Double(i) * step)) { on = true }
+    }
+}
+extension View {
+    func rise(_ i: Int, tick: Int, step: Double = 0.04) -> some View { modifier(Rise(i: i, step: step, tick: tick)) }
+}
+
+// MARK: - Тост
+
+struct ToastView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        if let msg = store.toastMsg {
+            HStack(spacing: 10) {
+                Text(msg).font(AppFont.manrope(16, .bold)).fixedSize(horizontal: false, vertical: true)
+                if let u = store.toastUndo {
+                    Button {
+                        u(); store.toastUndo = nil
+                        withAnimation { store.toastMsg = nil }
+                    } label: {
+                        Text("Повернути").font(AppFont.manrope(16, .bold)).underline().padding(.horizontal, 8).frame(minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .foregroundColor(Theme.bg)
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+            .padding(.horizontal, 16)
+            .transition(.asymmetric(insertion: .offset(y: 24).combined(with: .scale(scale: 0.96)).combined(with: .opacity),
+                                    removal: .opacity))
+            .id(store.toastID)
+        }
+    }
+}
+
+// MARK: - Нижнє меню
+
+struct NavBar: View {
+    @EnvironmentObject var store: Store
+    @Namespace private var ns
+    let scrollTop: () -> Void
+    private let items: [(String, String, String)] = [
+        ("today", Icons.bulb, "Графік"), ("profs", Icons.home, "Мої графіки"),
+        ("notif", Icons.bell, "Сповіщення"), ("log", Icons.list, "Журнал"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { idx in
+                let it = items[idx]
+                let on = store.view == it.0
+                Button {
+                    store.show(it.0)
+                    scrollTop()
+                } label: {
+                    VStack(spacing: 2) {
+                        SVGIcon(d: it.1).frame(width: 24, height: 24)
+                        Text(it.2).font(AppFont.manrope(12, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundColor(on ? Theme.ink : Theme.mute)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(alignment: .top) {
+                        if on {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card)
+                                .frame(height: 48).padding(.top, 5)
+                                .matchedGeometryEffect(id: "nav", in: ns)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Press())
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 16)
+        .background(.ultraThinMaterial)
+        .background(Theme.bg.opacity(0.86))
+        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+}

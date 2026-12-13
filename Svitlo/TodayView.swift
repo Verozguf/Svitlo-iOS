@@ -1,0 +1,330 @@
+import SwiftUI
+import UIKit
+
+// Вкладка «Графік» (section#v-today)
+struct TodayView: View {
+    @EnvironmentObject var store: Store
+    @State private var shareItems: [Any]? = nil
+    @State private var refState = 0      // 0 звичайна, 1 оновлюю, 2 оновлено, 3 немає зв'язку
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            content(ctx.date)
+        }
+        .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
+            ShareSheet(items: shareItems ?? [])
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ now: Date) -> some View {
+        let p = store.cur
+        let map = store.dayMap(p.q)
+        let d = K.addDays(now, store.selDay)
+        let m = map[K.key(d)]
+
+        VStack(alignment: .leading, spacing: 0) {
+            DispView(p: p, d: d)
+            Seg(items: [(0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay) { _ in store.animTick += 1 }
+                .padding(.vertical, 10)
+            Mute(t: K.fdate(d) + (m?.shifted == true ? " · графік змінено" : ""))
+            VStack(spacing: 0) {
+                Bar(m: m, size: .big, showNow: store.selDay == 0)
+                Ticks()
+            }
+            .padding(.top, 10)
+
+            if let m {
+                let P = store.periods(m)
+                let off = P.filter { $0[2] == 1 }.reduce(0) { $0 + $1[1] - $1[0] }
+                HStack(spacing: 8) {
+                    SumTile(min: off, label: "без світла", bg: Theme.b, fg: .white, sub: Color.white.opacity(0.8))
+                    SumTile(min: 1440 - off, label: "зі світлом", bg: Theme.y, fg: Color(hex: 0x111111), sub: Color.black.opacity(0.65))
+                }
+                .padding(.top, 16).padding(.bottom, 6)
+                let nm = store.selDay == 0 ? K.minute(now) : -1
+                VStack(spacing: 0) {
+                    ForEach(Array(P.enumerated()), id: \.offset) { i, x in
+                        let isNow = nm >= x[0] && nm < x[1]
+                        let prevNow = i > 0 && nm >= P[i - 1][0] && nm < P[i - 1][1]
+                        PeriodRow(a: x[0], b: x[1], off: x[2] == 1, isNow: isNow, past: nm >= x[1],
+                                  left: isNow ? x[1] - nm : nil, line: !isNow && !prevNow)
+                            .rise(i, tick: store.animTick)
+                    }
+                }
+                HStack(spacing: 16) {
+                    KeyItem(fill: Theme.y, t: "світло є")
+                    KeyItem(fill: Theme.b, t: "відключення")
+                    if !m.was.isEmpty { KeyItem(fill: nil, t: "було до зміни") }
+                }
+                .padding(.vertical, 16)
+            } else {
+                EmptyDay(tomorrow: store.selDay == 1)
+            }
+
+            BigButton(action: shareImage) {
+                HStack(spacing: 8) { SVGIcon(d: Icons.share, width: 2.2).frame(width: 20, height: 20); Text("Поділитися картинкою") }
+            }
+            .padding(.top, 14)
+            Button { shareItems = [store.shareText()] } label: {
+                Text("або поділитися текстом")
+                    .font(AppFont.manrope(15, .bold)).underline()
+                    .foregroundColor(Theme.mute)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+
+            if let att = store.S.data?.today?.attention?.text, !att.isEmpty {
+                Card { Text(att.replacingOccurrences(of: "\u{200B}", with: "")).font(AppFont.manrope(15, .medium)) }
+                    .padding(.top, 12)
+            }
+            SrcCard(refState: $refState)
+                .padding(.top, 12)
+        }
+    }
+
+    private func shareImage() {
+        if let img = ShareImage.make(store) { shareItems = [img] } else { shareItems = [store.shareText()] }
+    }
+}
+
+struct SumTile: View {
+    let min: Int
+    let label: String
+    let bg: Color
+    let fg: Color
+    let sub: Color
+
+    var body: some View {
+        let h = min / 60, m = min % 60
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if h > 0 || m == 0 {
+                    Text("\(h)").font(AppFont.unbounded(30, .medium))
+                    Text("год").font(AppFont.unbounded(16.5, .medium)).padding(.leading, 1.5).padding(.trailing, 4)
+                }
+                if m > 0 {
+                    Text("\(m)").font(AppFont.unbounded(30, .medium))
+                    Text("хв").font(AppFont.unbounded(16.5, .medium)).padding(.leading, 1.5)
+                }
+            }
+            .monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(AppFont.manrope(14, .medium)).foregroundColor(sub)
+        }
+        .foregroundColor(fg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(.easeOut(duration: 0.3), value: min)
+    }
+}
+
+struct PeriodRow: View {
+    let a: Int, b: Int
+    let off: Bool
+    let isNow: Bool
+    let past: Bool
+    let left: Int?
+    let line: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 4).fill(off ? Theme.b : Theme.y).frame(width: 8).opacity(past ? 0.35 : 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(fm(a))–\(fm(b))")
+                    .font(AppFont.unbounded(21, .medium).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundColor(past ? Theme.mute : Theme.ink)
+                HStack(spacing: 6) {
+                    Text(off ? "Немає світла" : "Світло є")
+                        .font(AppFont.manrope(15, .bold))
+                        .foregroundColor(past ? Theme.mute : off ? Theme.bInk : Theme.ink)
+                    if isNow {
+                        Text("зараз").font(AppFont.manrope(12, .extraBold))
+                            .foregroundColor(Theme.bg).padding(.horizontal, 7)
+                            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            Text(left.map { "ще " + durM($0) } ?? durM(b - a))
+                .font(AppFont.manrope(16, .extraBold))
+                .foregroundColor(past ? Theme.mute : Theme.ink)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 12)
+        .padding(.horizontal, isNow ? 12 : 0)
+        .background { if isNow { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card) } }
+        .overlay(alignment: .top) { if line { Theme.line.frame(height: 1) } }
+    }
+}
+
+struct KeyItem: View {
+    let fill: Color?
+    let t: String
+    var body: some View {
+        HStack(spacing: 6) {
+            if let fill { RoundedRectangle(cornerRadius: 4).fill(fill).frame(width: 14, height: 14) }
+            else { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.red, style: StrokeStyle(lineWidth: 2, dash: [3, 2])).frame(width: 14, height: 14) }
+            Text(t)
+        }
+        .font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute)
+    }
+}
+
+struct EmptyDay: View {
+    @EnvironmentObject var store: Store
+    let tomorrow: Bool
+    var body: some View {
+        let n = store.S.notif
+        VStack(spacing: 8) {
+            SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
+            Text(tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
+                .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
+            Text(tomorrow ? (n.on && n.tmr ? "Обленерго зазвичай публікує його ввечері. Щойно з’явиться — прийде сповіщення." : "Обленерго зазвичай публікує його ввечері.") : "Спробуйте оновити трохи пізніше.")
+                .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                .multilineTextAlignment(.center).frame(maxWidth: 280)
+            if tomorrow && !(n.on && n.tmr) {
+                Button { store.show("notif") } label: {
+                    Text("Сповістити, коли з’явиться").font(AppFont.manrope(15, .bold)).foregroundColor(.white)
+                        .padding(.horizontal, 20).padding(.vertical, 11)
+                        .background(Theme.b, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(Press())
+                .padding(.top, 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+}
+
+/// .disp — попередження «може бути неточним» або «уточнено за сайтом обленерго»
+struct DispView: View {
+    @EnvironmentObject var store: Store
+    let p: Profile
+    let d: Date
+
+    var body: some View {
+        let dk = K.key(d)
+        let X = store.S.data?.disputed
+        if let hq = (X?.date == dk ? X?.queues?[p.q] : nil) {
+            let w = dk == K.key(Date()) ? "сьогодні" : "завтра"
+            let iv = hq.isEmpty ? "відключень немає" : hq.map { fm($0.first ?? 0) + "–" + fm($0.last ?? 0) }.joined(separator: ", ")
+            box(ok: false, title: "Графік може бути неточним",
+                text: "На сайті обленерго для черги \(p.q) на \(w): \(iv). Програма показує інший графік. Перевірте на hoe.com.ua.")
+        } else if let F = store.S.data?.fixed, F.date == dk, F.queues?.contains(p.q) == true {
+            let ai = F.ai?.contains(p.q) == true
+            box(ok: true, title: "Графік уточнено за сайтом обленерго",
+                text: ai ? "Основне джерело показувало для черги \(p.q) інші години. ШІ прочитав дописи обленерго і підтвердив години з сайту — їх програма і показує."
+                         : "Основне джерело пропустило частину годин для черги \(p.q), тому програма показує години з сайту обленерго.")
+        }
+    }
+
+    private func box(ok: Bool, title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(AppFont.unbounded(15, .bold))
+            Text(text).font(AppFont.manrope(15, .medium)).lineSpacing(2)
+        }
+        .foregroundColor(ok ? Color.ld(0x14532d, 0xb7f0cb) : Color.ld(0x5c4300, 0xffe4a3))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(ok ? Color.ld(0xe3f4ea, 0x12351f) : Color.ld(0xfff4d6, 0x3a2f0b), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.bottom, 14)
+        .transition(.offset(y: 12).combined(with: .opacity))
+    }
+}
+
+/// #src: коли оновлено, кнопка «Оновити зараз», джерело даних
+struct SrcCard: View {
+    @EnvironmentObject var store: Store
+    @Binding var refState: Int
+    @State private var spin = false
+    @State private var popAngle: Double = 0
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if store.loadErr != nil {
+                        Text("Немає зв’язку — показано збережений графік.").font(AppFont.manrope(14, .extraBold)).foregroundColor(Theme.red)
+                    }
+                    if let st = stale() {
+                        Text(st).font(AppFont.manrope(14, .extraBold)).foregroundColor(Theme.red)
+                    }
+                    (Text(updText()) + Text(store.S.data?.via == "hoe" ? " Зараз — напряму із сайту обленерго." : "").foregroundColor(Theme.mute))
+                        .font(AppFont.manrope(14, .medium))
+                }
+                Button(action: refresh) {
+                    HStack(spacing: 10) {
+                        SVGIcon(d: Icons.refresh, width: 2.4).frame(width: 21, height: 21)
+                            .rotationEffect(.degrees(spin ? 360 : 0))
+                            .rotationEffect(.degrees(popAngle))
+                        Text(refState == 1 ? "Оновлюю…" : refState == 2 ? "Оновлено" : refState == 3 ? "Немає зв’язку" : "Оновити зараз")
+                    }
+                    .font(AppFont.manrope(17, .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(Theme.b, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: Theme.b.opacity(0.7), radius: 9, y: 6)
+                    .opacity(refState == 1 ? 0.85 : 1)
+                }
+                .buttonStyle(Press(scale: 0.97))
+                .disabled(refState == 1)
+                Text(srcText()).font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute).tint(Theme.mute)
+            }
+            .font(AppFont.manrope(14, .medium))
+        }
+    }
+
+    private func srcText() -> AttributedString {
+        var s = (try? AttributedString(markdown: "Дані: [hoe.com.ua](https://hoe.com.ua/page/pogodinni-vidkljuchennja) через відкритий проєкт [Pixel-Svitla](https://github.com/KUB-Corporation/Pixel-Svitla); якщо він не оновлюється, програма бере графік прямо із сайту обленерго. Офіційне джерело — сайт Хмельницькобленерго.")) ?? AttributedString("")
+        for r in s.runs where r.link != nil { s[r.range].underlineStyle = .single }
+        return s
+    }
+
+    private func updText() -> String {
+        guard let D = store.S.data, let u = parseISO(D.updatedAt ?? D.checkedAt) else { return "" }
+        let other = K.dayDiff(u, Date()) != 0
+        return "Графік оновлено о \(K.tm(u))\(other ? ", " + K.dm(u) : ""). Перевірено о \(K.tm(Date(timeIntervalSince1970: store.S.fetchedAt / 1000)))."
+    }
+
+    private func stale() -> String? {
+        guard store.loadErr == nil, let ok = parseISO(store.S.data?.okAt), Date().timeIntervalSince(ok) > 90 * 60 else { return nil }
+        let other = K.dayDiff(ok, Date()) != 0
+        return "Графік не вдається оновити з \(K.tm(ok))\(other ? ", " + K.dm(ok) : ""). Перевіряйте сайт обленерго."
+    }
+
+    private func refresh() {
+        refState = 1
+        withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spin = true }
+        let t0 = Date()
+        Task {
+            await store.load()
+            let rest = max(0, 0.6 - Date().timeIntervalSince(t0))
+            try? await Task.sleep(nanoseconds: UInt64(rest * 1e9))
+            withAnimation(.linear(duration: 0)) { spin = false }
+            if store.loadErr != nil {
+                refState = 3
+                store.toast("Не вдалося оновити — перевірте інтернет")
+            } else {
+                refState = 2
+                popAngle = -120
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { popAngle = 0 }
+            }
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            refState = 0
+        }
+    }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}

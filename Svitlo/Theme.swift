@@ -34,14 +34,16 @@ enum Theme {
     static let b = Color(hex: 0x0057b7)         // відключення
     static let bInk = Color.ld(0x0057b7, 0x86b6ff)
     static let red = Color(hex: 0xe0312b)
+    static let danger = Color.ld(0xb91c17, 0xff8a83)
 
     // тло й текст верхньої картки для трьох станів
     static let on = Color.ld(0xffd400, 0x2e2600), onInk = Color.ld(0x111111, 0xffe14d)
     static let off = Color.ld(0x0057b7, 0x0b2552), offInk = Color.ld(0xffffff, 0xd7e5ff)
     static let unk = Color.ld(0xe3e6ec, 0x1b1f28), unkInk = Color.ld(0x101217, 0xf1f2f5)
 
-    static func heroBG(_ light: Bool?) -> Color { light == true ? on : light == false ? off : unk }
-    static func heroInk(_ light: Bool?) -> Color { light == true ? onInk : light == false ? offInk : unkInk }
+    /// v: 0 — світло є, 1 — немає, -1 — графіка немає
+    static func heroBG(_ v: Int) -> Color { v == 0 ? on : v == 1 ? off : unk }
+    static func heroInk(_ v: Int) -> Color { v == 0 ? onInk : v == 1 ? offInk : unkInk }
 }
 
 enum AppFont {

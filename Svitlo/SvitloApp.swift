@@ -2,58 +2,90 @@ import SwiftUI
 
 @main
 struct SvitloApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store = Store.shared
 
-    init() { AppFont.register() }
+    init() {
+        AppFont.register()
+        Notifier.register()
+    }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Root()
                 .environmentObject(store)
+                .preferredColorScheme(store.colorScheme)
                 .tint(Theme.b)
         }
     }
 }
 
-@MainActor
-final class Store: ObservableObject {
-    @Published var data: NowResponse?
-    @Published var error: String?
-    @Published var loading = false
-    @Published var lastLoad: Date?
+struct Root: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
 
-    @Published var queue: String {
-        didSet { UserDefaults.standard.set(queue, forKey: "queue") }
-    }
-    @Published var base: String {
-        didSet { UserDefaults.standard.set(base, forKey: "base") }
-    }
-    @Published var key: String {
-        didSet { Keychain.save(key) }
-    }
+    var body: some View {
+        GeometryReader { g in
+            let safeTop = g.safeAreaInsets.top, safeBottom = g.safeAreaInsets.bottom
+            ZStack(alignment: .bottom) {
+                ScrollViewReader { sr in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Hero(safeTop: safeTop, width: g.size.width).id("top")
+                            Group {
+                                switch store.view {
+                                case "profs": ProfilesView()
+                                case "notif": NotifView()
+                                case "log": LogView()
+                                default: TodayView()
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 22)
+                            .padding(.bottom, 100 + safeBottom)
+                            .id(store.view)
+                            .transition(.opacity)
+                        }
+                    }
+                    .refreshable { await store.load() }
+                    .onChange(of: store.scrollTopTick) { _ in withAnimation { sr.scrollTo("top", anchor: .top) } }
+                }
+                .ignoresSafeArea(edges: [.top, .bottom])
 
-    init() {
-        queue = UserDefaults.standard.string(forKey: "queue") ?? "3.1"
-        base = UserDefaults.standard.string(forKey: "base") ?? SvitloAPI.defaultBase
-        key = Keychain.read()
-    }
+                VStack(spacing: 10) {
+                    ToastView()
+                    NavBar(scrollTop: {})
+                        .padding(.bottom, safeBottom)
+                }
+                .ignoresSafeArea(edges: .bottom)
 
-    var needsSetup: Bool { key.isEmpty }
-
-    func load() async {
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
-        do {
-            let r = try await SvitloAPI(base: base, key: key).now(queue: queue)
-            data = r
-            error = nil
-            lastLoad = Date()
-        } catch is CancellationError {
-        } catch let e as URLError where e.code == .cancelled {
-            _ = e
-        } catch {
-            self.error = error.localizedDescription
+                if store.ob != nil {
+                    Onboarding(safeTop: safeTop, safeBottom: safeBottom)
+                        .ignoresSafeArea()
+                        .transition(.offset(y: 40).combined(with: .opacity))
+                        .zIndex(10)
+                }
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .foregroundColor(Theme.ink)
+            .animation(.spring(response: 0.55, dampingFraction: 0.75), value: store.ob)
+        }
+        .task {
+            await store.load()
+            await store.loadHist()
+            Notifier.scheduleBG()
+            let s = await Notifier.shared.refreshStatus()
+            store.notifStatus = s == .denied ? 2 : (s == .authorized || s == .provisional || s == .ephemeral) ? 1 : 0
+        }
+        // як на сайті: графік оновлюється, якщо він старший за 2 хв
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if phase == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 120_000 { await store.load() }
+            }
+        }
+        .onChange(of: phase) { p in
+            if p == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 60_000 { Task { await store.load() } }
+            if p == .background { Notifier.scheduleBG() }
         }
     }
 }

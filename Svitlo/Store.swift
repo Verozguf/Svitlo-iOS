@@ -1,0 +1,290 @@
+import SwiftUI
+import UIKit
+
+struct Change { let t: Date; let v: Int }     // v: 0 — світло є, 1 — немає, -1 — невідомо
+struct Status { let v: Int; let at: String; let txt: String; let next: Change? }
+
+@MainActor
+final class Store: ObservableObject {
+    static let shared = Store()
+
+    @Published var S: Saved
+    @Published var setup: Bool
+    @Published var loadErr: String? = nil
+    @Published var loading = false
+    @Published var banner: String? = nil
+    @Published var toastMsg: String? = nil
+    @Published var toastUndo: (() -> Void)? = nil
+    @Published var toastID = 0
+    @Published var view = "today"
+    @Published var selDay = 0
+    /// лічильник «анімувати списки й смужки» (перший показ, зміна дня чи графіка)
+    @Published var animTick = 0
+    @Published var swapDir: CGFloat = 0
+    @Published var ob: String? = nil         // "first" | "add" | nil
+    @Published var obFind = false
+    @Published var scrollTopTick = 0
+    @Published var notifStatus: Int = 0      // 0 не питали, 1 дозволено, 2 заборонено
+
+    private let K_SAVE = "svitlo.v1"
+
+    init() {
+        var s = Saved()
+        if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
+           let r = try? JSONDecoder().decode(Saved.self, from: d) { s = r }
+        s.profiles = s.profiles.filter { QS.contains($0.q) }
+        setup = !s.profiles.isEmpty
+        if !setup { s.profiles = [Profile(id: "tmp", name: "", q: "1.1")] }
+        if !s.profiles.contains(where: { $0.id == s.active }) { s.active = s.profiles.first?.id }
+        S = s
+        if !setup { ob = "first" }
+    }
+
+    func save() {
+        var x = S
+        if !setup { x.profiles = []; x.active = nil }
+        if let d = try? JSONEncoder().encode(x) { UserDefaults.standard.set(d, forKey: K_SAVE) }
+    }
+
+    var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles[0] }
+    func pname(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name }
+
+    var colorScheme: ColorScheme? { S.theme == "light" ? .light : S.theme == "dark" ? .dark : nil }
+
+    // MARK: графік
+
+    func dayMap(_ q: String) -> [String: DayM] {
+        var out: [String: DayM] = [:]
+        guard let D = S.data else { return out }
+        for part in [D.yesterday, D.today, D.tomorrow] {
+            guard let part, let date = part.date, part.sourceStatus != "not_published",
+                  let x = part.queues?[q], let o = x.outages else { continue }
+            let off = o.map { [toMin($0.from), toMin($0.to)] }.filter { $0[1] > $0[0] }
+            let was = (x.shifted == true ? x.previousOutages ?? [] : []).map { [toMin($0.from), toMin($0.to)] }
+            out[date] = DayM(off: off, was: was, shifted: x.shifted == true)
+        }
+        return out
+    }
+
+    func valAt(_ map: [String: DayM], _ t: Date) -> Int {
+        guard let m = map[K.key(t)] else { return -1 }
+        let mm = K.minute(t)
+        return m.off.contains(where: { mm >= $0[0] && mm < $0[1] }) ? 1 : 0
+    }
+
+    func nextChange(_ map: [String: DayM], _ now: Date) -> Change? {
+        let c = valAt(map, now)
+        var pts: [Date] = []
+        for (k, m) in map {
+            for o in m.off { pts.append(K.at(k, o[0])); pts.append(K.at(k, o[1])) }
+            pts.append(K.at(k, 1440))
+        }
+        for p in pts.sorted() where p > now {
+            let v = valAt(map, p)
+            if v != c { return Change(t: p, v: v) }
+        }
+        return nil
+    }
+
+    func prevChange(_ map: [String: DayM], _ now: Date) -> Date {
+        let c = valAt(map, now)
+        var t = now.addingTimeInterval(-60)
+        var i = 0
+        while i < 48 * 60 {
+            if valAt(map, t) != c { return t.addingTimeInterval(60) }
+            t = t.addingTimeInterval(-300)
+            i += 5
+        }
+        return now.addingTimeInterval(-12 * 3600)
+    }
+
+    func periods(_ m: DayM) -> [[Int]] {
+        var p: [[Int]] = [], c = 0
+        for o in m.off.sorted(by: { $0[0] < $1[0] }) {
+            if o[0] > c { p.append([c, o[0], 0]) }
+            p.append([max(o[0], c), o[1], 1])
+            c = max(c, o[1])
+        }
+        if c < 1440 { p.append([c, 1440, 0]) }
+        return p
+    }
+
+    func statusLine(_ q: String, _ now: Date = Date()) -> Status {
+        let mp = dayMap(q), v = valAt(mp, now)
+        let n = v == -1 ? nil : nextChange(mp, now)
+        var at = ""
+        if let n, n.v != -1 { at = (K.dayDiff(n.t, now) > 0 ? "завтра о " : "о ") + K.tm(n.t) }
+        let base = v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає"
+        let tail = at.isEmpty ? "" : ((n?.v == 0 ? " · дадуть " : " · вимкнуть ") + at)
+        return Status(v: v, at: at, txt: base + tail, next: n)
+    }
+
+    private func sigOf(_ D: Doc?) -> [String: String] {
+        var o: [String: String] = [:]
+        guard let D else { return o }
+        for part in [D.today, D.tomorrow] {
+            guard let part, part.sourceStatus != "not_published", let date = part.date, let qs = part.queues else { continue }
+            for (q, x) in qs {
+                if let out = x.outages { o[date + "|" + q] = out.map { $0.from + "-" + $0.to }.joined(separator: ",") }
+            }
+        }
+        return o
+    }
+
+    // MARK: завантаження
+
+    func load(background: Bool = false) async {
+        if loading { return }
+        loading = true
+        defer { loading = false }
+        do {
+            guard let url = URL(string: SITE + "/api/schedule") else { return }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (d, r) = try await URLSession.shared.data(for: req)
+            guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let j = try JSONDecoder().decode(Doc.self, from: d)
+            guard j.today != nil else { throw URLError(.cannotParseResponse) }
+            let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
+            S.data = j
+            loadErr = nil
+            if had && background { Notifier.shared.notifyChanges(before: oldDoc, after: j, store: self) }
+            if had && !background {
+                var changed: [String] = []
+                let tk = K.key(Date())
+                for p in S.profiles {
+                    for k in after.keys.sorted() {
+                        let parts = k.split(separator: "|").map(String.init)
+                        guard parts.count == 2, parts[1] == p.q else { continue }
+                        if let b = before[k], b != after[k] { changed.append(pname(p) + (parts[0] == tk ? " (сьогодні)" : " (завтра)")) }
+                        else if before[k] == nil && parts[0] > tk { changed.append(pname(p) + ": є графік на завтра") }
+                    }
+                }
+                var seen = Set<String>()
+                let uniq = changed.filter { seen.insert($0).inserted }
+                if !uniq.isEmpty {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { banner = "Графік оновлено: " + uniq.joined(separator: ", ") }
+                }
+            }
+        } catch {
+            loadErr = "помилка мережі"
+        }
+        S.fetchedAt = Date().timeIntervalSince1970 * 1000
+        keepHist()
+        save()
+        Notifier.shared.reschedule(self)
+    }
+
+    func keepHist() {
+        guard let D = S.data else { return }
+        let tk = K.key(Date())
+        for part in [D.yesterday, D.today] {
+            guard let part, let date = part.date, date <= tk, part.sourceStatus != "not_published", let qs = part.queues else { continue }
+            var o: [String: [[Int]]] = [:]
+            for (q, x) in qs {
+                if let out = x.outages { o[q] = out.map { [toMin($0.from), toMin($0.to)] }.filter { $0[1] > $0[0] } }
+            }
+            S.hist[date] = o
+        }
+        let old = K.key(K.addDays(Date(), -35))
+        for k in S.hist.keys where k < old { S.hist[k] = nil }
+    }
+
+    func loadHist(force: Bool = false) async {
+        let now = Date().timeIntervalSince1970 * 1000
+        if !force && now - S.histAt < 30 * 60000 { return }
+        guard let url = URL(string: SITE + "/api/history?days=14") else { return }
+        guard let res = try? await URLSession.shared.data(from: url),
+              (res.1 as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
+        let tk = K.key(Date())
+        for (k, v) in j {
+            var merged = v
+            if k == tk, let mine = S.hist[k] { merged.merge(mine) { _, b in b } }
+            S.hist[k] = merged
+        }
+        S.histAt = now
+        keepHist()
+        save()
+    }
+
+    // MARK: дрібниці
+
+    func toast(_ msg: String, undo: (() -> Void)? = nil) {
+        toastUndo = undo
+        toastID += 1
+        let id = toastID
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { toastMsg = msg }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            if self.toastID == id { withAnimation(.easeOut(duration: 0.25)) { self.toastMsg = nil } }
+        }
+    }
+
+    func show(_ v: String) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) { view = v }
+    }
+
+    func selectProfile(_ id: String) {
+        guard id != S.active else { return }
+        let oi = S.profiles.firstIndex(where: { $0.id == S.active }) ?? 0
+        let ni = S.profiles.firstIndex(where: { $0.id == id }) ?? 0
+        swapDir = ni > oi ? 24 : -24
+        S.active = id
+        animTick += 1
+        save()
+    }
+
+    func addProfile(find: Bool = false) {
+        if S.profiles.count >= 10 { toast("Можна додати до 10 графіків"); return }
+        obFind = find
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { ob = "add" }
+    }
+
+    func finishOB(name: String, q: String) {
+        let p = Profile(id: uid(), name: String(name.prefix(40)), q: q)
+        let first = ob == "first"
+        if first { S.profiles = [p]; setup = true } else { S.profiles.append(p) }
+        S.active = p.id
+        save()
+        withAnimation(.easeOut(duration: 0.3)) { ob = nil }
+        animTick += 1
+        view = "today"
+        toast(first ? "Готово! Показуємо графік черги \(p.q)" : "Додано: \(name) (\(p.q))")
+        Notifier.shared.reschedule(self)
+    }
+
+    func deleteProfile(_ id: String) {
+        let list = S.profiles, active = S.active
+        S.profiles.removeAll { $0.id == id }
+        if S.active == id { S.active = S.profiles.first?.id }
+        save()
+        Notifier.shared.reschedule(self)
+        toast("Графік видалено") { [weak self] in
+            guard let self else { return }
+            self.S.profiles = list; self.S.active = active; self.save(); Notifier.shared.reschedule(self)
+        }
+    }
+
+    // MARK: поділитися
+
+    func shareText() -> String {
+        let p = cur, map = dayMap(p.q), t = Date()
+        var L = ["💡 \(pname(p)) · черга \(p.q)"]
+        for (i, w) in [(0, "Сьогодні"), (1, "Завтра")] {
+            let d = K.addDays(t, i)
+            guard let m = map[K.key(d)] else { L.append("\(w): графік ще не опубліковано"); continue }
+            let off = m.off.sorted { $0[0] < $1[0] }
+            let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
+            L.append(""); L.append("\(w), \(K.dm(d)):")
+            if off.isEmpty { L.append("відключень немає ✅") }
+            else {
+                for o in off { L.append("🔌 \(fm(o[0]))–\(fm(o[1]))") }
+                L.append("разом без світла: \(durM(tot))")
+            }
+        }
+        let s = statusLine(p.q)
+        L.append(""); L.append("Зараз: " + s.txt.replacingOccurrences(of: " · ", with: ", ")); L.append(SITE + "/")
+        return L.joined(separator: "\n")
+    }
+}
