@@ -3,20 +3,21 @@ import SwiftUI
 import AppIntents
 import ActivityKit
 
-// Віджети «Світла» і Live Activity. Графік віджет бере сам із сервера (той самий /api/schedule, що й сайт),
-// а чергу вибирають у налаштуваннях віджета: утримуйте віджет → «Змінити віджет».
+// Віджети «Світла» — той самий вигляд, що й віджет сайту (public/widget-core.js у Verozguf/Svitlo):
+// малий / середній / великий, до 4 графіків плитками, сніг узимку, смуга дня зі сніжною шапкою,
+// круглий і прямокутний на екрані блокування. Графік віджет бере сам (/api/schedule, як сайт),
+// а черги вибирають у налаштуваннях віджета: утримуйте віджет → «Змінити віджет».
 
 @main
 struct SvitloWidgets: WidgetBundle {
     init() { AppFont.register() }
     var body: some Widget {
         StatusWidget()
-        TwoWidget()
         SvitloLive()
     }
 }
 
-// MARK: - Вибір черги
+// MARK: - Вибір черг
 
 enum QueueOpt: String, AppEnum {
     case q11 = "1.1", q12 = "1.2", q21 = "2.1", q22 = "2.2", q31 = "3.1", q32 = "3.2"
@@ -29,63 +30,24 @@ enum QueueOpt: String, AppEnum {
 }
 
 struct PickQueue: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Графік"
-    static var description = IntentDescription("Черга і назва для віджета")
+    static var title: LocalizedStringResource = "Графіки"
+    static var description = IntentDescription("Одна чи кілька черг. Середній віджет покаже два графіки, великий — до чотирьох.")
     @Parameter(title: "Черга", default: .q31) var queue: QueueOpt
     @Parameter(title: "Назва", default: "Дім") var name: String
-}
+    @Parameter(title: "Черга 2") var queue2: QueueOpt?
+    @Parameter(title: "Назва 2", default: "") var name2: String
+    @Parameter(title: "Черга 3") var queue3: QueueOpt?
+    @Parameter(title: "Назва 3", default: "") var name3: String
+    @Parameter(title: "Черга 4") var queue4: QueueOpt?
+    @Parameter(title: "Назва 4", default: "") var name4: String
 
-struct PickTwo: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Два графіки"
-    static var description = IntentDescription("Дві черги в одному віджеті")
-    @Parameter(title: "Черга 1", default: .q31) var queue: QueueOpt
-    @Parameter(title: "Назва 1", default: "Дім") var name: String
-    @Parameter(title: "Черга 2", default: .q42) var queue2: QueueOpt
-    @Parameter(title: "Назва 2", default: "Батьки") var name2: String
-}
-
-// MARK: - Стан на момент часу
-
-struct QState {
-    let name: String
-    let q: String
-    let v: Int
-    let since: Date
-    let next: Change?
-    let today: DayM?
-    var at: Date = Date()
-
-    static func at(_ doc: Doc?, q: String, name: String, _ t: Date) -> QState {
-        let map = Sched.dayMap(doc, q)
-        let v = Sched.valAt(map, t)
-        return QState(name: name, q: q, v: v, since: Sched.prevChange(map, t),
-                      next: v == -1 ? nil : Sched.nextChange(map, t), today: map[K.key(t)], at: t)
+    var list: [(String, String)] {
+        var o = [(queue.rawValue, name)]
+        if let q = queue2 { o.append((q.rawValue, name2)) }
+        if let q = queue3 { o.append((q.rawValue, name3)) }
+        if let q = queue4 { o.append((q.rawValue, name4)) }
+        return o
     }
-    var who: String { name.isEmpty ? "Черга " + q : name + " · черга " + q }
-    var short: String {
-        guard let n = next, n.v != -1 else { return v == -1 ? "графіка немає" : "змін більше немає" }
-        return (n.v == 0 ? "дадуть " : "вимкнуть ") + (K.dayDiff(n.t, at) > 0 ? "завтра о " : "о ") + K.tm(n.t)
-    }
-}
-
-struct Entry: TimelineEntry {
-    let date: Date
-    let items: [QState]
-    let failed: Bool
-}
-
-/// Записи на кожну зміну стану: віджет перемикає колір сам, навіть без інтернету
-func timeline(_ doc: Doc?, _ qs: [(String, String)], failed: Bool) -> Timeline<Entry> {
-    let now = Date()
-    var points: [Date] = [now]
-    for (q, _) in qs {
-        for c in Sched.changes(Sched.dayMap(doc, q), from: now, limit: 8) { points.append(c.t) }
-    }
-    // ще кожні 15 хв на 6 год — щоб рухалась позначка «зараз» на смужці і мінявся день опівночі
-    for i in 1...24 { points.append(now.addingTimeInterval(Double(i) * 900)) }
-    let ts = Array(Set(points)).sorted().prefix(48)
-    let entries = ts.map { t in Entry(date: t, items: qs.map { QState.at(doc, q: $0.0, name: $0.1, t) }, failed: failed) }
-    return Timeline(entries: entries, policy: .after(now.addingTimeInterval(failed ? 10 * 60 : 30 * 60)))
 }
 
 private let cacheKey = "widget.doc"
@@ -98,196 +60,39 @@ func loadDoc() async -> (Doc?, Bool) {
     return (cached, true)
 }
 
-// MARK: - Один графік: малий, на екрані блокування
-
-struct OneProvider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> Entry { sample() }
+struct Provider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> Entry { sample(2) }
     func snapshot(for c: PickQueue, in context: Context) async -> Entry {
-        if context.isPreview { return sample() }
-        let (doc, f) = await loadDoc()
-        return Entry(date: Date(), items: [QState.at(doc, q: c.queue.rawValue, name: c.name, Date())], failed: f)
+        if context.isPreview { return sample(context.family == .systemSmall ? 1 : c.list.count) }
+        let (doc, s) = await loadDoc()
+        return Entry(date: Date(), items: c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) })
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
-        let (doc, f) = await loadDoc()
-        return SvitloWidgetsTimeline(doc, [(c.queue.rawValue, c.name)], f)
+        let (doc, s) = await loadDoc()
+        return SvitloTimeline(doc, c.list, s)
     }
-    func sample() -> Entry {
-        let now = Date()
-        return Entry(date: now, items: [QState(name: "Дім", q: "3.2", v: 0, since: now.addingTimeInterval(-3600),
-                                               next: Change(t: now.addingTimeInterval(6130), v: 1), today: nil)], failed: false)
+    func sample(_ n: Int) -> Entry {
+        let now = Date(), k = K.minute(now)
+        let a = [[max(0, k - 90), k + 102], [k + 400, min(1440, k + 640)]].filter { $0[1] > $0[0] }
+        let one = QState(name: "Дім", q: "3.1", v: 0, since: now.addingTimeInterval(-3600),
+                         next: Change(t: now.addingTimeInterval(6130), v: 1), today: [[0, 180], [k + 102, min(1440, k + 342)]],
+                         tomorrow: [[360, 540]])
+        let two = QState(name: "Батьки", q: "4.2", v: 1, since: now.addingTimeInterval(-5400),
+                         next: Change(t: now.addingTimeInterval(1503), v: 0), today: a, tomorrow: nil)
+        return Entry(date: now, items: Array([one, two, one, two].prefix(max(1, min(4, n)))))
     }
 }
 
-func SvitloWidgetsTimeline(_ doc: Doc?, _ qs: [(String, String)], _ f: Bool) -> Timeline<Entry> { timeline(doc, qs, failed: f) }
+func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool) -> Timeline<Entry> { timeline(doc, qs, stale: s) }
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "svitlo.one", intent: PickQueue.self, provider: OneProvider()) { e in
-            OneViewWrap(e: e)
+        AppIntentConfiguration(kind: "svitlo.one", intent: PickQueue.self, provider: Provider()) { e in
+            WidgetRoot(e: e)
         }
         .configurationDisplayName("Світло")
-        .description("Стан світла і відлік до зміни. Чергу виберіть у «Змінити віджет».")
-        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryCircular, .accessoryInline])
-        .contentMarginsDisabled()
-    }
-}
-
-struct OneView: View {
-    @Environment(\.widgetFamily) var family
-    let e: Entry
-
-    var body: some View {
-        let s = e.items.first ?? QState(name: "", q: "3.1", v: -1, since: Date(), next: nil, today: nil)
-        if family == .accessoryInline {
-            if let n = s.next, n.v != -1 {
-                Text("\(s.v == 0 ? "💡" : "🔌") \(s.v == 0 ? "до" : "дадуть о") \(K.tm(n.t))")
-            } else {
-                Text(Sched.label(s.v))
-            }
-        } else {
-            rest
-        }
-    }
-}
-
-struct OneViewWrap: View {
-    let e: Entry
-    @Environment(\.widgetFamily) var family
-    var body: some View {
-        let s = e.items.first ?? QState(name: "", q: "3.1", v: -1, since: Date(), next: nil, today: nil)
-        if family == .systemSmall {
-            OneView(e: e).containerBackground(for: .widget) { Theme.heroBG(s.v) }
-        } else {
-            OneView(e: e).containerBackground(for: .widget) { Color.clear }
-        }
-    }
-}
-
-extension OneView {
-    @ViewBuilder var rest: some View {
-        let s = e.items.first ?? QState(name: "", q: "3.1", v: -1, since: Date(), next: nil, today: nil)
-        switch family {
-        case .accessoryCircular:
-            ZStack {
-                AccessoryWidgetBackground()
-                if let n = s.next {
-                    ProgressView(timerInterval: s.since...max(n.t, s.since.addingTimeInterval(60)), countsDown: true) { EmptyView() } currentValueLabel: {
-                        Image(systemName: s.v == 0 ? "lightbulb.fill" : "lightbulb.slash")
-                    }
-                    .progressViewStyle(.circular)
-                } else {
-                    Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash" : "questionmark")
-                }
-            }
-        case .accessoryRectangular:
-            VStack(alignment: .leading, spacing: 1) {
-                Text(s.who).font(.system(size: 12, weight: .semibold)).opacity(0.8).lineLimit(1)
-                Text(Sched.label(s.v)).font(AppFont.unbounded(15)).lineLimit(1).minimumScaleFactor(0.7)
-                if let n = s.next {
-                    HStack(spacing: 4) {
-                        Text(timerInterval: Date()...max(n.t, Date()), countsDown: true)
-                            .font(.system(size: 13, weight: .bold).monospacedDigit())
-                            .frame(maxWidth: 64, alignment: .leading)
-                        Text(s.short).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        default:
-            Tile(s: s, failed: e.failed)
-        }
-    }
-}
-
-/// Плитка як на сайті (.wprev): жовта — світло є, синя — немає
-struct Tile: View {
-    let s: QState
-    var failed = false
-    var compact = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(s.who).font(AppFont.manrope(12, .bold)).opacity(0.85).lineLimit(1)
-            Text(Sched.label(s.v)).font(AppFont.unbounded(compact ? 16 : 19)).lineLimit(2).minimumScaleFactor(0.7)
-                .padding(.top, 2)
-            Spacer(minLength: 2)
-            if let n = s.next {
-                Text(timerInterval: Date()...max(n.t, Date()), countsDown: true)
-                    .font(AppFont.unbounded(compact ? 20 : 24, .medium).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                Text(s.short).font(AppFont.manrope(12, .bold)).lineLimit(1).minimumScaleFactor(0.8)
-            } else {
-                Text(s.v == -1 ? "Графік ще не опубліковано" : "Змін за графіком більше немає")
-                    .font(AppFont.manrope(12, .bold)).lineLimit(2)
-            }
-            MiniBar(m: s.today, at: s.at).frame(height: 8).padding(.top, 6)
-            if failed { Text("немає зв’язку").font(AppFont.manrope(10, .bold)).opacity(0.6).padding(.top, 2) }
-        }
-        .foregroundColor(Theme.heroInk(s.v))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(14)
-    }
-}
-
-struct MiniBar: View {
-    let m: DayM?
-    var at: Date = Date()
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                if let m {
-                    Theme.y
-                    ForEach(Array(m.off.enumerated()), id: \.offset) { _, o in
-                        Theme.b.frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * g.size.width))
-                            .offset(x: CGFloat(o[0]) / 1440 * g.size.width)
-                    }
-                    Color(hex: 0x111111).frame(width: 2).offset(x: CGFloat(K.minute(at)) / 1440 * g.size.width - 1)
-                } else {
-                    Color.gray.opacity(0.25)
-                }
-            }
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.25), lineWidth: 1))
-        }
-    }
-}
-
-// MARK: - Два графіки: середній віджет
-
-struct TwoProvider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> Entry { sample() }
-    func snapshot(for c: PickTwo, in context: Context) async -> Entry {
-        if context.isPreview { return sample() }
-        let (doc, f) = await loadDoc()
-        return Entry(date: Date(), items: [QState.at(doc, q: c.queue.rawValue, name: c.name, Date()),
-                                           QState.at(doc, q: c.queue2.rawValue, name: c.name2, Date())], failed: f)
-    }
-    func timeline(for c: PickTwo, in context: Context) async -> Timeline<Entry> {
-        let (doc, f) = await loadDoc()
-        return SvitloWidgetsTimeline(doc, [(c.queue.rawValue, c.name), (c.queue2.rawValue, c.name2)], f)
-    }
-    func sample() -> Entry {
-        let now = Date()
-        return Entry(date: now, items: [
-            QState(name: "Дім", q: "3.2", v: 0, since: now.addingTimeInterval(-3600), next: Change(t: now.addingTimeInterval(6130), v: 1), today: nil),
-            QState(name: "Батьки", q: "4.2", v: 1, since: now.addingTimeInterval(-3600), next: Change(t: now.addingTimeInterval(1503), v: 0), today: nil),
-        ], failed: false)
-    }
-}
-
-struct TwoWidget: Widget {
-    var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "svitlo.two", intent: PickTwo.self, provider: TwoProvider()) { e in
-            HStack(spacing: 0) {
-                ForEach(Array(e.items.enumerated()), id: \.offset) { _, s in
-                    Tile(s: s, failed: e.failed, compact: true).background(Theme.heroBG(s.v))
-                }
-            }
-            .containerBackground(for: .widget) { Theme.card }
-        }
-        .configurationDisplayName("Світло · два графіки")
-        .description("Дім і батьки поруч: стан і відлік для двох черг.")
-        .supportedFamilies([.systemMedium])
+        .description("Стан світла, відлік і графік на день. Черги — у «Змінити віджет»: середній покаже два графіки, великий — до чотирьох.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }

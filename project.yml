@@ -18,6 +18,7 @@ targets:
     sources:
       - Svitlo
       - Shared
+      - path: SvitloWidget/WidgetViews.swift
     dependencies:
       - target: SvitloWidget
     scheme: {}

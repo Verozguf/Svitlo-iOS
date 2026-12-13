@@ -11,7 +11,9 @@ struct SvitloApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Root()
+            Group {
+                if UserDefaults.standard.bool(forKey: "shotWidgets") { WidgetsPreview() } else { Root() }
+            }
                 .environmentObject(store)
                 .preferredColorScheme(store.colorScheme)
                 .tint(Theme.b)
