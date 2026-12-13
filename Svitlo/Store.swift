@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct Change { let t: Date; let v: Int }     // v: 0 — світло є, 1 — немає, -1 — невідомо
 struct Status { let v: Int; let at: String; let txt: String; let next: Change? }
 
 @MainActor
@@ -32,9 +31,10 @@ final class Store: ObservableObject {
         var s = Saved()
         if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
            let r = try? JSONDecoder().decode(Saved.self, from: d) { s = r }
-        // для знімків екрана в CI: simctl launch … -svitloSeed '{"profiles":[…]}'
+        // для знімків екрана в CI: simctl launch … -svitloSeed <base64 JSON>
         if let seed = UserDefaults.standard.string(forKey: "svitloSeed"),
-           let r = try? JSONDecoder().decode(Saved.self, from: Data(seed.utf8)) { s = r }
+           let sd = Data(base64Encoded: seed),
+           let r = try? JSONDecoder().decode(Saved.self, from: sd) { s = r }
         s.profiles = s.profiles.filter { QS.contains($0.q) }
         let su = !s.profiles.isEmpty
         setup = su
@@ -59,61 +59,11 @@ final class Store: ObservableObject {
 
     // MARK: графік
 
-    func dayMap(_ q: String) -> [String: DayM] {
-        var out: [String: DayM] = [:]
-        guard let D = S.data else { return out }
-        for part in [D.yesterday, D.today, D.tomorrow] {
-            guard let part, let date = part.date, part.sourceStatus != "not_published",
-                  let x = part.queues?[q], let o = x.outages else { continue }
-            let off = o.map { [toMin($0.from), toMin($0.to)] }.filter { $0[1] > $0[0] }
-            let was = (x.shifted == true ? x.previousOutages ?? [] : []).map { [toMin($0.from), toMin($0.to)] }
-            out[date] = DayM(off: off, was: was, shifted: x.shifted == true)
-        }
-        return out
-    }
-
-    func valAt(_ map: [String: DayM], _ t: Date) -> Int {
-        guard let m = map[K.key(t)] else { return -1 }
-        let mm = K.minute(t)
-        return m.off.contains(where: { mm >= $0[0] && mm < $0[1] }) ? 1 : 0
-    }
-
-    func nextChange(_ map: [String: DayM], _ now: Date) -> Change? {
-        let c = valAt(map, now)
-        var pts: [Date] = []
-        for (k, m) in map {
-            for o in m.off { pts.append(K.at(k, o[0])); pts.append(K.at(k, o[1])) }
-            pts.append(K.at(k, 1440))
-        }
-        for p in pts.sorted() where p > now {
-            let v = valAt(map, p)
-            if v != c { return Change(t: p, v: v) }
-        }
-        return nil
-    }
-
-    func prevChange(_ map: [String: DayM], _ now: Date) -> Date {
-        let c = valAt(map, now)
-        var t = now.addingTimeInterval(-60)
-        var i = 0
-        while i < 48 * 60 {
-            if valAt(map, t) != c { return t.addingTimeInterval(60) }
-            t = t.addingTimeInterval(-300)
-            i += 5
-        }
-        return now.addingTimeInterval(-12 * 3600)
-    }
-
-    func periods(_ m: DayM) -> [[Int]] {
-        var p: [[Int]] = [], c = 0
-        for o in m.off.sorted(by: { $0[0] < $1[0] }) {
-            if o[0] > c { p.append([c, o[0], 0]) }
-            p.append([max(o[0], c), o[1], 1])
-            c = max(c, o[1])
-        }
-        if c < 1440 { p.append([c, 1440, 0]) }
-        return p
-    }
+    func dayMap(_ q: String) -> [String: DayM] { Sched.dayMap(S.data, q) }
+    func valAt(_ map: [String: DayM], _ t: Date) -> Int { Sched.valAt(map, t) }
+    func nextChange(_ map: [String: DayM], _ now: Date) -> Change? { Sched.nextChange(map, now) }
+    func prevChange(_ map: [String: DayM], _ now: Date) -> Date { Sched.prevChange(map, now) }
+    func periods(_ m: DayM) -> [[Int]] { Sched.periods(m) }
 
     func statusLine(_ q: String, _ now: Date = Date()) -> Status {
         let mp = dayMap(q), v = valAt(mp, now)
