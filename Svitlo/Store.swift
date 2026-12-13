@@ -32,6 +32,9 @@ final class Store: ObservableObject {
         var s = Saved()
         if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
            let r = try? JSONDecoder().decode(Saved.self, from: d) { s = r }
+        // для знімків екрана в CI: simctl launch … -svitloSeed '{"profiles":[…]}'
+        if let seed = UserDefaults.standard.string(forKey: "svitloSeed"),
+           let r = try? JSONDecoder().decode(Saved.self, from: Data(seed.utf8)) { s = r }
         s.profiles = s.profiles.filter { QS.contains($0.q) }
         let su = !s.profiles.isEmpty
         setup = su
