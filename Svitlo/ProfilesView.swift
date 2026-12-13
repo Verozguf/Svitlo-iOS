@@ -148,24 +148,21 @@ struct WidgetCard: View {
         Card {
             Mute(t: "Стан світла і відлік до зміни — на початковому екрані чи екрані блокування, без відкриття програми.")
             HStack(spacing: 10) {
-                prev("Світло є", "1:42:10", "вимкнуть о 13:30", Theme.y, Color(hex: 0x111111))
-                prev("Світла немає", "0:25:03", "дадуть о 19:00", Theme.b, .white)
+                prev("Світло є", "до 13:30", "≈ через 1 год 42 хв", [Color(hex: 0xffe24a), Color(hex: 0xffc800)], Color(hex: 0x111111))
+                prev("Світла немає", "до 19:00", "≈ через 25 хв", [Color(hex: 0x1a66d1), Color(hex: 0x0b3f99)], .white)
             }
             .padding(.top, 12)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                step(1, Text("Встановіть безкоштовний застосунок ") + Text("[Scriptable](https://apps.apple.com/app/scriptable/id1405459188)").underline() + Text(" з App Store."))
-                step(2, Text("Натисніть кнопку нижче — скрипт для графіка ") + Text("«\(store.pname(p))» (черга \(p.q))").font(AppFont.manrope(16, .extraBold)) + Text(" скопіюється."))
-                step(3, Text("У Scriptable натисніть ") + Text("+").font(AppFont.manrope(16, .extraBold)) + Text(", вставте скрипт і назвіть його ") + Text("Світло").font(.system(size: 13, design: .monospaced)) + Text("."))
-                step(4, Text("На початковому екрані утримуйте палець на порожньому місці → ") + Text("Редагувати").font(AppFont.manrope(16, .extraBold)) + Text(" → ") + Text("Додати віджет").font(AppFont.manrope(16, .extraBold)) + Text(" → ") + Text("Scriptable").font(AppFont.manrope(16, .extraBold)) + Text(". Торкніться віджета → у полі «Script» виберіть ") + Text("Світло").font(.system(size: 13, design: .monospaced)) + Text("."))
+                step(1, Text("На початковому екрані утримуйте палець на порожньому місці → ") + Text("Редагувати").font(AppFont.manrope(16, .extraBold)) + Text(" → ") + Text("Додати віджет").font(AppFont.manrope(16, .extraBold)) + Text("."))
+                step(2, Text("Знайдіть ") + Text("Світло").font(AppFont.manrope(16, .extraBold)) + Text(" і виберіть розмір: малий, середній чи великий."))
+                step(3, Text("Торкніться віджета → ") + Text("Змінити віджет").font(AppFont.manrope(16, .extraBold)) + Text(" і виберіть чергу й назву, наприклад ") + Text("«\(store.pname(p))», \(p.q)").font(AppFont.manrope(16, .extraBold)) + Text("."))
             }
             .font(AppFont.manrope(16, .medium))
             .tint(Theme.ink)
             .padding(.top, 8)
-            Mute(t: "Малий віджет показує вибраний угорі графік, середній — два ваші графіки, великий — до чотирьох. Щоб вибрати інші, впишіть у полі «Parameter» віджета, наприклад, 4.2 Батьки або 3.1 Дім; 4.2 Батьки. Віджет сам підлаштовується під світлу й темну тему iPhone.")
+            Mute(t: "Малий віджет показує один графік, середній — два, великий — до чотирьох: додайте «Черга 2», «Черга 3»… у налаштуваннях віджета. Є й віджети для екрана блокування. Віджет сам підлаштовується під світлу й темну тему iPhone і перемикає колір у момент зміни, навіть без інтернету.")
                 .padding(.top, 8)
-            BigButton(kind: .primary, action: copy) { Text("Скопіювати скрипт віджета") }
-                .padding(.top, 12)
         }
     }
 
@@ -176,43 +173,17 @@ struct WidgetCard: View {
         }
     }
 
-    private func prev(_ st: String, _ cd: String, _ nx: String, _ bg: Color, _ fg: Color) -> some View {
+    private func prev(_ st: String, _ nx: String, _ cd: String, _ bg: [Color], _ fg: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Дім · черга 3.2")
-            Text(st).font(AppFont.unbounded(17)).padding(.vertical, 2)
-            Text(cd)
-            Text(nx)
+            Text("Дім · черга 3.2").font(.system(size: 11, weight: .semibold)).opacity(0.7)
+            Text(st).font(.system(size: 17, weight: .heavy)).padding(.vertical, 2)
+            Text(nx).font(.system(size: 12, weight: .bold))
+            Text(cd).font(.system(size: 11, weight: .bold)).opacity(0.7)
         }
-        .font(AppFont.manrope(12, .bold))
+        .lineLimit(1).minimumScaleFactor(0.7)
         .foregroundColor(fg)
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-        .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private func copy() {
-        Task {
-            do {
-                guard let url = URL(string: SITE + "/widget.js") else { return }
-                let (d, r) = try await URLSession.shared.data(from: url)
-                guard (r as? HTTPURLResponse)?.statusCode == 200, var src = String(data: d, encoding: .utf8) else { throw URLError(.badServerResponse) }
-                let p = store.cur
-                func q(_ s: String) -> String {
-                    let j = (try? JSONEncoder().encode(s)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
-                    return String(j.dropFirst().dropLast())
-                }
-                struct WP: Encodable { let q: String; let name: String }
-                let all = ([p] + store.S.profiles.filter { $0.id != p.id }).prefix(4).map { WP(q: $0.q, name: $0.name) }
-                let profs = (try? JSONEncoder().encode(Array(all))).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-                src = src.replacingOccurrences(of: "__API__", with: q(SITE))
-                    .replacingOccurrences(of: "__Q__", with: q(p.q))
-                    .replacingOccurrences(of: "__NAME__", with: q(p.name))
-                    .replacingOccurrences(of: "__PROFILES__", with: profs)
-                UIPasteboard.general.string = src
-                store.toast("Скрипт скопійовано. Тепер відкрийте Scriptable і натисніть +")
-            } catch {
-                store.toast("Не вдалося скопіювати. Перевірте інтернет і спробуйте ще раз.")
-            }
-        }
+        .background(LinearGradient(colors: bg, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }

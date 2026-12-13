@@ -58,7 +58,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ github.run_number }}" Svitlo.ipa \
-            --title "Світло для iPhone · збірка ${{ github.run_number }}" \
-            --notes "Встановлення: завантажте Svitlo.ipa на iPhone → «Поділитися» → AltStore (або AltStore → My Apps → «+»)." \
+          # версія програми з project.yml (MARKETING_VERSION), напр. v1.0.1; якщо такий реліз уже є — v1.0.1-збірка
+          VER=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v$VER"
+          gh release view "$TAG" >/dev/null 2>&1 && TAG="v$VER-${{ github.run_number }}"
+          gh release create "$TAG" Svitlo.ipa \
+            --title "Світло для iPhone · $TAG (збірка $((100 + ${{ github.run_number }})))" \
+            --notes "Встановлення: завантажте Svitlo.ipa і встановіть через AltStore або Sideloadly." \
             --latest

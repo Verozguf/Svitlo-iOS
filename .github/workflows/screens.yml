@@ -24,7 +24,7 @@ jobs:
       - name: Знімки
         run: |
           set -x
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k in d for x in d[k] if x['name'].startswith('iPhone 16') and 'Plus' not in x['name'] and 'Pro' not in x['name']))")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];xs=[x for k in d for x in d[k]];m=next((x for x in xs if x['name']=='iPhone 16'),None) or next(x for x in xs if x['name'].startswith('iPhone 1') and 'e' not in x['name'].split()[-1]);print(m['udid'],file=sys.stdout);print('Симулятор:',m['name'],file=sys.stderr)")
           xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID -b
           xcrun simctl status_bar $UDID override --time 9:41 || true
           APP=build/Build/Products/Debug-iphonesimulator/Svitlo.app
@@ -39,11 +39,14 @@ jobs:
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1; shot 5-demo-on; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 5-demo-off; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1 -shotScroll 1; shot 5-demo-list; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; shot 6-widgets; xcrun simctl terminate $UDID ua.svitlo.app
           for v in today profs notif log; do xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view $v -shotScroll 1; shot 4-$v; xcrun simctl terminate $UDID ua.svitlo.app; done
           xcrun simctl ui $UDID appearance dark
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 3-dark
           xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1; shot 3-dark-on
+          xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; shot 6-widgets-dark
           for f in shots/*.png; do sips -Z 900 $f >/dev/null; done
           ls -la shots
       - name: Знімки в гілку ios-shots

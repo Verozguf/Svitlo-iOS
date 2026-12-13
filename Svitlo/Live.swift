@@ -1,9 +1,10 @@
 import Foundation
+import UIKit
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
 
-/// Live Activity: показує стан і відлік у Динамічному острові та на екрані блокування.
+/// Live Activity: показує стан і відлік у Динамічному острові (де він є) та на екрані блокування.
 /// Оновлюється, коли програма відкрита або коли iOS дає їй оновитися у фоні.
 @MainActor
 enum Live {
@@ -16,15 +17,41 @@ enum Live {
         return false
     }
 
-    static func sync(_ store: Store, force: Bool = false) {
+    /// Чи є в цього iPhone Динамічний острів — за моделлю: 14 Pro / Pro Max, усі 15, 16 (крім 16e), 17 (крім 17e).
+    static var hasIsland: Bool {
+        var id = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        if id.isEmpty {
+            var u = utsname(); uname(&u)
+            id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        }
+        guard id.hasPrefix("iPhone") else { return false }
+        let n = id.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+        guard n.count == 2 else { return false }
+        switch n[0] {
+        case 15: return n[1] >= 2          // 14 Pro, 14 Pro Max, 15, 15 Plus
+        case 16: return true               // 15 Pro, 15 Pro Max
+        case 17, 18: return n[1] <= 4      // 16 / 17 серії; 16e (17,5) і 17e — з «чубчиком»
+        default: return n[0] > 18
+        }
+    }
+
+    /// Повертає текст помилки, якщо відлік увімкнути не вдалося (для перемикача в налаштуваннях).
+    @discardableResult
+    static func sync(_ store: Store, force: Bool = false) -> String? {
         #if canImport(ActivityKit)
-        guard #available(iOS 16.2, *) else { return }
+        guard #available(iOS 16.2, *) else {
+            return store.S.notif.live ? "Потрібна iOS 16.2 або новіша" : nil
+        }
         let acts = Activity<SvitloAttributes>.activities
-        let want = store.setup && store.S.notif.live && ActivityAuthorizationInfo().areActivitiesEnabled
+        let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        let want = store.setup && store.S.notif.live && allowed
         if !want {
             last = ""
             for a in acts { Task { await a.end(nil, dismissalPolicy: .immediate) } }
-            return
+            if store.S.notif.live && !allowed {
+                return "Live Activities вимкнено. Увімкніть: Параметри iPhone → Світло → Live Activities"
+            }
+            return nil
         }
         let p = store.cur, map = store.dayMap(p.q), now = Date()
         let v = Sched.valAt(map, now)
@@ -33,16 +60,27 @@ enum Live {
                                                   nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now))
         let name = store.pname(p)
         let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)"
-        if key == last && !force && !acts.isEmpty { return }
-        last = key
+        if key == last && !force && !acts.isEmpty { return nil }
         let content = ActivityContent(state: state, staleDate: n?.t)
         if let a = acts.first(where: { $0.attributes.q == p.q && $0.attributes.name == name }) {
+            last = key
             Task { await a.update(content) }
             for o in acts where o.id != a.id { Task { await o.end(nil, dismissalPolicy: .immediate) } }
-        } else {
-            for o in acts { Task { await o.end(nil, dismissalPolicy: .immediate) } }
-            _ = try? Activity.request(attributes: SvitloAttributes(name: name, q: p.q), content: content, pushType: nil)
+            return nil
         }
+        for o in acts { Task { await o.end(nil, dismissalPolicy: .immediate) } }
+        // запустити можна лише з відкритої програми
+        guard UIApplication.shared.applicationState == .active else { return nil }
+        do {
+            _ = try Activity.request(attributes: SvitloAttributes(name: name, q: p.q), content: content, pushType: nil)
+            last = key
+            return nil
+        } catch {
+            last = ""
+            return "Не вдалося запустити відлік: \(error.localizedDescription)"
+        }
+        #else
+        return nil
         #endif
     }
 }
