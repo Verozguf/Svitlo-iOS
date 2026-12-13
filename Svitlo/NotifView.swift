@@ -88,6 +88,13 @@ struct NotifView: View {
             H3(t: "Віджет на екран iPhone")
             WidgetCard()
 
+            H3(t: "Пункт керування")
+            Card {
+                Mute(t: "Стан світла й час наступної зміни одним свайпом, не відкриваючи програму. Потрібна iOS 18 або новіша.").padding(.bottom, 8)
+                Text("1. Відкрийте Пункт керування і торкніться «+» вгорі ліворуч.\n2. «Додати елемент керування» → знайдіть «Світло».\n3. Виберіть чергу й назву.")
+                    .font(AppFont.manrope(15, .semibold)).fixedSize(horizontal: false, vertical: true)
+            }
+
             H3(t: "Оформлення")
             Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
                 get: { store.S.theme },

@@ -1,3 +1,4 @@
+import WidgetKit
 import SwiftUI
 import UIKit
 
@@ -128,6 +129,7 @@ final class Store: ObservableObject {
         save()
         Notifier.shared.reschedule(self)
         Live.sync(self)
+        if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
     }
 
     func keepHist() {
