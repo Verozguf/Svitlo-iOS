@@ -30,7 +30,7 @@ enum Live {
         let v = Sched.valAt(map, now)
         let n = v == -1 ? nil : Sched.nextChange(map, now)
         let state = SvitloAttributes.ContentState(v: v, since: Sched.prevChange(map, now), until: n?.t,
-                                                  nextV: n?.v ?? -1, nextText: Sched.nextText(n, now))
+                                                  nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now))
         let name = store.pname(p)
         let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)"
         if key == last && !force && !acts.isEmpty { return }
