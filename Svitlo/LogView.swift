@@ -149,7 +149,6 @@ struct Stat: View {
     let label: String
     let tick: Int
     @State private var shown: Double = 0
-    @State private var anim: Task<Void, Never>? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -159,15 +158,8 @@ struct Stat: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .onAppear { count(from: 0) }
-        .onChange(of: tick) { _ in count(from: 0) }
-        .onChange(of: v) { _ in count(from: shown) }
-    }
-
-    private func count(from: Double) {
-        anim?.cancel()
-        let to = v
-        anim = Task { @MainActor in
+        .task(id: "\(v)|\(tick)") {
+            let from = shown == v ? 0 : shown, to = v
             let t0 = Date(), d = 0.65
             while !Task.isCancelled {
                 let k = min(1, Date().timeIntervalSince(t0) / d)
@@ -176,6 +168,7 @@ struct Stat: View {
                 if k >= 1 { break }
                 try? await Task.sleep(nanoseconds: 16_000_000)
             }
+            shown = to
         }
     }
 }

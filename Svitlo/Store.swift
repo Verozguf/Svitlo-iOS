@@ -94,6 +94,10 @@ final class Store: ObservableObject {
         loading = true
         defer { loading = false }
         do {
+            if let demo = Store.demoDoc() {
+                S.data = demo; loadErr = nil; S.fetchedAt = Date().timeIntervalSince1970 * 1000
+                return
+            }
             guard let url = URL(string: SITE + "/api/schedule") else { return }
             var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
             req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -129,6 +133,7 @@ final class Store: ObservableObject {
         keepHist()
         save()
         Notifier.shared.reschedule(self)
+        Live.sync(self)
     }
 
     func keepHist() {
@@ -189,6 +194,7 @@ final class Store: ObservableObject {
         S.active = id
         animTick += 1
         save()
+        Live.sync(self)
     }
 
     func addProfile(find: Bool = false) {
@@ -208,6 +214,7 @@ final class Store: ObservableObject {
         view = "today"
         toast(first ? "Готово! Показуємо графік черги \(p.q)" : "Додано: \(name) (\(p.q))")
         Notifier.shared.reschedule(self)
+        Live.sync(self)
     }
 
     func deleteProfile(_ id: String) {
@@ -242,5 +249,22 @@ final class Store: ObservableObject {
         let s = statusLine(p.q)
         L.append(""); L.append("Зараз: " + s.txt.replacingOccurrences(of: " · ", with: ", ")); L.append(SITE + "/")
         return L.joined(separator: "\n")
+    }
+
+    /// для знімків екрана в CI: -shotDemo 1 (світло є) або 2 (світла немає) — тестовий графік замість справжнього
+    static func demoDoc() -> Doc? {
+        let mode = UserDefaults.standard.integer(forKey: "shotDemo")
+        guard mode > 0 else { return nil }
+        let now = Date(), m = K.minute(now) / 30 * 30
+        let t = K.key(now), tm = K.key(K.addDays(now, 1))
+        func q(_ a: Int, _ b: Int) -> String { "{\"from\":\"\(fm(max(0, a)))\",\"to\":\"\(fm(min(1440, b)))\"}" }
+        let o31 = mode == 1 ? q(m + 60, m + 240) + "," + q(1320, 1440) : q(m - 60, m + 120) + "," + q(1320, 1440)
+        let o42 = q(480, 720) + "," + q(m - 30, m + 90)
+        let json = """
+        {"today":{"date":"\(t)","sourceStatus":"live","queues":{"3.1":{"outages":[\(o31)]},"4.2":{"outages":[\(o42)]},"5.1":{"outages":[\(q(780, 1080))]},"1.1":{"outages":[]}}},
+         "tomorrow":{"date":"\(tm)","sourceStatus":"live","queues":{"3.1":{"outages":[\(q(360, 540))]},"4.2":{"outages":[]}}},
+         "updatedAt":"\(ISO8601DateFormatter().string(from: now))","via":"pixel"}
+        """
+        return try? JSONDecoder().decode(Doc.self, from: Data(json.utf8))
     }
 }

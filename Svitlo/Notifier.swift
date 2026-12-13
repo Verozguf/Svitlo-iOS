@@ -73,8 +73,8 @@ final class Notifier {
         let reqs = buildLead(store)
         Task {
             let pend = await c.pendingNotificationRequests()
-            c.removePendingNotificationRequests(withIdentifiers: pend.map(\.identifier).filter { $0.hasPrefix("lead-") })
-            guard store.setup, N.on, N.lead > 0 else { return }
+            c.removePendingNotificationRequests(withIdentifiers: pend.map(\.identifier).filter { $0.hasPrefix("lead-") || $0.hasPrefix("flip-") })
+            guard store.setup, N.on else { return }
             for r in reqs { try? await c.add(r) }
         }
     }
@@ -82,7 +82,9 @@ final class Notifier {
     private func buildLead(_ store: Store) -> [UNNotificationRequest] {
         let N = store.S.notif
         var out: [UNNotificationRequest] = []
-        guard store.setup, N.on, N.lead > 0 else { return out }
+        guard store.setup, N.on else { return out }
+        out += buildFlips(store)
+        guard N.lead > 0 else { return out }
         let now = Date()
         var count = 0
         for p in store.S.profiles where p.on {
@@ -111,6 +113,39 @@ final class Notifier {
                     count += 1
                     if count > 50 { return out }
                 }
+            }
+        }
+        return out
+    }
+
+    /// Сповіщення в момент зміни: «світло вимкнули — дадуть о 20:00», «світло дали — наступне відключення о 22:00»
+    private func buildFlips(_ store: Store) -> [UNNotificationRequest] {
+        let N = store.S.notif
+        guard N.flip else { return [] }
+        var out: [UNNotificationRequest] = []
+        let now = Date()
+        for p in store.S.profiles where p.on {
+            let map = store.dayMap(p.q)
+            for ch in Sched.changes(map, from: now, limit: 8) where ch.v != -1 {
+                if inQuiet(N.quiet, K.minute(ch.t)) { continue }
+                let after = Sched.nextChange(map, ch.t.addingTimeInterval(1))
+                let n = UNMutableNotificationContent()
+                n.sound = .default
+                n.threadIdentifier = "flip-" + p.q
+                if ch.v == 1 {
+                    n.title = label(p) + ": світло вимкнули"
+                    if let a = after, a.v == 0 {
+                        n.body = "Світла не буде до " + K.tm(a.t) + " (" + durM(Int(a.t.timeIntervalSince(ch.t) / 60)) + "). Відлік — у програмі."
+                    } else { n.body = "За графіком — відключення." }
+                } else {
+                    n.title = label(p) + ": світло дали"
+                    if let a = after, a.v == 1 {
+                        n.body = "Наступне відключення " + (K.dayDiff(a.t, ch.t) > 0 ? "завтра " : "") + "о " + K.tm(a.t) + " — через " + durM(Int(a.t.timeIntervalSince(ch.t) / 60)) + "."
+                    } else { n.body = "Відключень за графіком більше немає." }
+                }
+                let comps = K.cal.dateComponents([.year, .month, .day, .hour, .minute], from: ch.t)
+                out.append(UNNotificationRequest(identifier: "flip-\(p.id)-\(Int(ch.t.timeIntervalSince1970))", content: n,
+                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
             }
         }
         return out

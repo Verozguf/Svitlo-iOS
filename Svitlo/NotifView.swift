@@ -23,8 +23,20 @@ struct NotifView: View {
                     .saturation(off ? 0.3 : 1)
                 SwRow(title: "Графік змінено", sub: "Коли обленерго змінює години на сьогодні чи завтра", on: bind(\.chg))
                 SwRow(title: "Графік на завтра", sub: "Щойно його опублікують, зазвичай увечері", on: bind(\.tmr))
+                SwRow(title: "Світло вимкнули / дали", sub: "У момент зміни — скільки триватиме і коли наступна", on: bind(\.flip))
             }
             .padding(.top, 12)
+
+            H3(t: "Динамічний острів")
+            Card {
+                SwRow(title: "Відлік на екрані блокування", sub: "І в Динамічному острові: стан світла й таймер до зміни для графіка, вибраного вгорі", on: Binding(
+                    get: { store.S.notif.live },
+                    set: { v in store.S.notif.live = v; store.save(); Live.sync(store, force: true) }), top: false)
+                LivePreview().padding(.top, 6).padding(.bottom, 8)
+                if !Live.supported {
+                    Mute(t: "Потрібна iOS 16.2 або новіша і дозвіл: Параметри iPhone → Світло → Live Activities.", size: 13).padding(.bottom, 6)
+                }
+            }
 
             H3(t: "Режим тиші")
             Card {
@@ -109,7 +121,8 @@ struct NotifView: View {
                 DatePicker("", selection: b, displayedComponents: .hourAndMinute)
                     .labelsHidden()
                     .environment(\.timeZone, K.tz)
-                    .opacity(0.02)
+                    .environment(\.locale, Locale(identifier: "uk_UA"))
+                    .opacity(0.011)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .scaleEffect(x: 2.4, y: 1.3)
                     .onChange(of: b.wrappedValue) { v in set(v) }
@@ -136,5 +149,23 @@ struct NotifView: View {
                 .padding(.top, 10)
             }
         }
+    }
+}
+
+/// Як виглядає Live Activity (підказка в налаштуваннях)
+struct LivePreview: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "lightbulb.fill").foregroundColor(Theme.y)
+                Spacer(minLength: 0)
+                Text("1:42:10").font(AppFont.unbounded(13, .medium).monospacedDigit()).foregroundColor(Theme.y)
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(Capsule().fill(Color.black))
+            .frame(maxWidth: 170)
+            Spacer(minLength: 0)
+        }
+        .accessibilityHidden(true)
     }
 }
