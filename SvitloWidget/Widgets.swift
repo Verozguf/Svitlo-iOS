@@ -13,9 +13,7 @@ struct SvitloWidgets: WidgetBundle {
     init() { AppFont.register() }
     var body: some Widget {
         StatusWidget()
-        // без else: WidgetBundleBuilder не вміє if/else
-        if #available(iOS 18.0, *) { SvitloLive18() }
-        if #unavailable(iOS 18.0) { SvitloLive() }
+        SvitloLive()
         if #available(iOS 18.0, *) { SvitloControl() }
     }
 }
@@ -107,12 +105,11 @@ struct StatusWidget: Widget {
 struct SvitloLive: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SvitloAttributes.self) { ctx in
-            LockView(a: ctx.attributes, s: ctx.state)
-                .activityBackgroundTint(Theme.heroBG(ctx.state.v))
-                .activitySystemActionForegroundColor(Theme.heroInk(ctx.state.v))
+            LiveContent(a: ctx.attributes, s: ctx.state)
         } dynamicIsland: { ctx in
             SvitloLive.island(ctx)
         }
+        .watchFamily()
     }
 
     static func island(_ ctx: ActivityViewContext<SvitloAttributes>) -> DynamicIsland {
@@ -166,17 +163,29 @@ struct SvitloLive: Widget {
     }
 }
 
-/// iOS 18+: та сама активність, але з окремим виглядом для Apple Watch (Smart Stack).
-/// Без цього годинник склеює дві крихітні частини острова, і виходить некрасиво.
-@available(iOS 18.0, *)
-struct SvitloLive18: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: SvitloAttributes.self) { ctx in
-            LiveFamilyView(a: ctx.attributes, s: ctx.state)
-        } dynamicIsland: { ctx in
-            SvitloLive.island(ctx)
+extension WidgetConfiguration {
+    /// iOS 18+: окремий вигляд для Apple Watch (Smart Stack). Без цього годинник склеює
+    /// дві крихітні частини острова. Різні типи в гілках дозволяє SE-0360.
+    func watchFamily() -> some WidgetConfiguration {
+        if #available(iOS 18.0, *) {
+            return self.supplementalActivityFamilies([.small])
+        } else {
+            return self
         }
-        .supplementalActivityFamilies([.small])
+    }
+}
+
+struct LiveContent: View {
+    let a: SvitloAttributes
+    let s: SvitloAttributes.ContentState
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            LiveFamilyView(a: a, s: s)
+        } else {
+            LockView(a: a, s: s)
+                .activityBackgroundTint(Theme.heroBG(s.v))
+                .activitySystemActionForegroundColor(Theme.heroInk(s.v))
+        }
     }
 }
 
