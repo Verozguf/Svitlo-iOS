@@ -13,7 +13,9 @@ struct SvitloWidgets: WidgetBundle {
     init() { AppFont.register() }
     var body: some Widget {
         StatusWidget()
-        if #available(iOS 18.0, *) { SvitloLive18() } else { SvitloLive() }
+        // без else: WidgetBundleBuilder не вміє if/else
+        if #available(iOS 18.0, *) { SvitloLive18() }
+        if #unavailable(iOS 18.0) { SvitloLive() }
         if #available(iOS 18.0, *) { SvitloControl() }
     }
 }
