@@ -63,7 +63,9 @@ jobs:
           VER=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
           TAG="v$VER"
           gh release view "$TAG" >/dev/null 2>&1 && TAG="v$VER-${{ github.run_number }}"
+          # що нового — з RELEASE.md (пишеться перед кожним релізом)
+          { [ -f RELEASE.md ] && cat RELEASE.md && echo; echo "Встановлення: завантажте Svitlo.ipa і встановіть через AltStore або Sideloadly."; } > notes.md
           gh release create "$TAG" Svitlo.ipa \
             --title "Світло для iPhone · $TAG (збірка $((100 + ${{ github.run_number }})))" \
-            --notes "Встановлення: завантажте Svitlo.ipa і встановіть через AltStore або Sideloadly." \
+            --notes-file notes.md \
             --latest
