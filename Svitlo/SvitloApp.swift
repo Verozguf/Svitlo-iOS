@@ -24,6 +24,8 @@ struct SvitloApp: App {
                     if let t = AppLinks.pending { AppLinks.pending = nil; AppLinks.handleShortcut(t, store) }
                 }
                 .preferredColorScheme(store.colorScheme)
+                // великий шрифт підтримуємо, але без найбільших розмірів, які ламають верхній блок
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .tint(Theme.b)
         }
     }
@@ -76,6 +78,7 @@ struct Root: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             Hero(safeTop: safeTop, width: g.size.width).id("top")
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // великі цифри й так великі
                             Group {
                                 switch store.view {
                                 case "profs": ProfilesView()
@@ -120,6 +123,7 @@ struct Root: View {
                 VStack(spacing: 10) {
                     ToastView()
                     NavBar(scrollTop: {})
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 }
 
                 if store.ob != nil {

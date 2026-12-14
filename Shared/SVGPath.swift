@@ -193,6 +193,7 @@ struct SVGIcon: View {
                 p.stroke(style: StrokeStyle(lineWidth: width * s, lineCap: .round, lineJoin: .round))
             }
         }
+        .accessibilityHidden(true)
     }
 }
 

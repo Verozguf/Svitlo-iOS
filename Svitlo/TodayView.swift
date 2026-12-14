@@ -45,7 +45,9 @@ struct TodayView: View {
                 let off = P.filter { $0[2] == 1 }.reduce(0) { $0 + $1[1] - $1[0] }
                 HStack(spacing: 8) {
                     SumTile(min: off, label: "без світла", bg: Theme.b, fg: .white, sub: Color.white.opacity(0.8))
+                        .accessibilityElement(children: .combine)
                     SumTile(min: 1440 - off, label: "зі світлом", bg: Theme.y, fg: Color(hex: 0x111111), sub: Color.black.opacity(0.65))
+                        .accessibilityElement(children: .combine)
                 }
                 .padding(.top, 16).padding(.bottom, 6)
                 let nm = store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1
@@ -56,6 +58,7 @@ struct TodayView: View {
                         PeriodRow(a: x[0], b: x[1], off: x[2] == 1, isNow: isNow, past: nm >= x[1],
                                   left: isNow ? x[1] - nm : nil, line: !isNow && !prevNow)
                             .rise(i, tick: store.animTick)
+                            .accessibilityElement(children: .combine)
                     }
                 }
                 HStack(spacing: 16) {
@@ -63,6 +66,7 @@ struct TodayView: View {
                     KeyItem(fill: Theme.b, t: "відключення")
                     if !m.was.isEmpty { KeyItem(fill: nil, t: "було до зміни") }
                 }
+                .accessibilityHidden(true)   // легенда кольорів — лише для очей
                 .padding(.vertical, 16)
             } else {
                 EmptyDay(tomorrow: store.selDay == 1, yesterday: store.selDay == -1)
