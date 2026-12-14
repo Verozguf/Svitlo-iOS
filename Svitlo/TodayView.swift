@@ -223,7 +223,7 @@ struct DispView: View {
     var body: some View {
         let dk = K.key(d)
         let X = store.S.data?.disputed
-        if let hq = (X?.date == dk ? X?.queues?[p.q] : nil) {
+        if let hq = (X?.date == dk ? X?.queues?[p.q] : nil), !DispView.same(hq, store.dayMap(p.q)[dk]?.off ?? []) {
             let w = dk == K.key(Date()) ? "сьогодні" : "завтра"
             let iv = hq.isEmpty ? "відключень немає" : hq.map { fm($0.first ?? 0) + "–" + fm($0.last ?? 0) }.joined(separator: ", ")
             box(ok: false, title: "Графік може бути неточним",
@@ -234,6 +234,19 @@ struct DispView: View {
                 text: ai ? "Основне джерело показувало для черги \(p.q) інші години. ШІ прочитав дописи обленерго і підтвердив години з сайту — їх програма і показує."
                          : "Основне джерело пропустило частину годин для черги \(p.q), тому програма показує години з сайту обленерго.")
         }
+    }
+
+    /// Чи збігаються години сайту обленерго з тими, що програма вже показує.
+    /// Якщо так — розбіжності немає (сервер міг лишити стару позначку), і попередження не потрібне.
+    static func same(_ a: [[Int]], _ b: [[Int]]) -> Bool {
+        func norm(_ x: [[Int]]) -> [[Int]] {
+            var out: [[Int]] = []
+            for r in x.compactMap({ $0.count >= 2 ? [max(0, $0[0]), min(1440, $0[$0.count - 1])] : nil }).filter({ $0[1] > $0[0] }).sorted(by: { $0[0] < $1[0] }) {
+                if let l = out.last, r[0] <= l[1] { out[out.count - 1][1] = max(l[1], r[1]) } else { out.append(r) }
+            }
+            return out
+        }
+        return norm(a) == norm(b)
     }
 
     private func box(ok: Bool, title: String, text: String) -> some View {
