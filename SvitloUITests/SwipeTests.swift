@@ -1,0 +1,44 @@
+import XCTest
+
+/// Автоперевірка в симуляторі перед кожним релізом: жести мають справді працювати,
+/// а не лише компілюватися.
+final class SwipeTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch() -> XCUIApplication {
+        let seed = Data(#"{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}"#.utf8).base64EncodedString()
+        let app = XCUIApplication()
+        // -shotDemo 1: тестовий графік без інтернету
+        app.launchArguments = ["-svitloSeed", seed, "-view", "today", "-shotDemo", "1"]
+        app.launch()
+        return app
+    }
+
+    private func waitLabel(_ e: XCUIElement, prefix: String, _ msg: String) {
+        let p = NSPredicate(format: "label BEGINSWITH %@", prefix)
+        let r = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: 8)
+        XCTAssertEqual(r, .completed, msg + " (зараз: «\(e.label)»)")
+    }
+
+    /// Свайп убік перемикає «Дім» ↔ «Батьки»
+    func testSwipeSwitchesProfile() {
+        let app = launch()
+        let name = app.staticTexts["heroName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20), "Верхній блок не з'явився")
+        waitLabel(name, prefix: "Дім", "Спочатку має бути «Дім»")
+
+        app.swipeLeft()
+        waitLabel(name, prefix: "Батьки", "Свайп уліво не перемкнув на «Батьки»")
+
+        app.swipeRight()
+        waitLabel(name, prefix: "Дім", "Свайп управо не повернув на «Дім»")
+    }
+
+    /// Вкладки внизу перемикаються
+    func testTabs() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        app.buttons["Налаштування"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Сповіщення"].firstMatch.waitForExistence(timeout: 8), "Не відкрились «Налаштування»")
+    }
+}
