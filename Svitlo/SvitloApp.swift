@@ -60,6 +60,7 @@ struct Root: View {
             // щоб значок не блимнув, крутиться щонайменше 0,8 с
             let left = 0.8 - Date().timeIntervalSince(t0)
             if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
+            Haptic.done()
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { refreshing = false }
         }
     }

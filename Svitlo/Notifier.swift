@@ -80,8 +80,13 @@ final class Notifier {
         let N = store.S.notif
         let reqs = buildLead(store)
         Task {
+            // Прибираємо лише застарілі. Ті самі ідентифікатори add() просто замінює:
+            // якщо їх спершу видалити, iOS може виконати видалення вже ПІСЛЯ додавання,
+            // і щойно заплановані сповіщення зникають.
+            let keep = Set((store.setup && N.on) ? reqs.map(\.identifier) : [])
             let pend = await c.pendingNotificationRequests()
-            c.removePendingNotificationRequests(withIdentifiers: pend.map(\.identifier).filter { $0.hasPrefix("lead-") || $0.hasPrefix("flip-") })
+            let stale = pend.map(\.identifier).filter { ($0.hasPrefix("lead-") || $0.hasPrefix("flip-")) && !keep.contains($0) }
+            if !stale.isEmpty { c.removePendingNotificationRequests(withIdentifiers: stale) }
             guard store.setup, N.on else { return }
             for r in reqs { try? await c.add(r) }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Спільні елементи сторінки: смужка доби, перемикач-сегменти, вимикач, кнопки, тост, нижнє меню.
 
@@ -171,6 +172,35 @@ struct Press: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1)
             .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.18), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { down in if down { Haptic.tap() } }
+    }
+}
+
+/// Легка вібрація, як у системних програмах
+enum Haptic {
+    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7) }
+    static func select() { UISelectionFeedbackGenerator().selectionChanged() }
+    static func edge() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5) }
+    static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func on() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+    static func off() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+}
+
+/// Свайп убік перемикає графіки («Дім» ↔ «Батьки»). Не заважає прокрутці сторінки:
+/// спрацьовує лише на чітко горизонтальний рух.
+struct ProfileSwipe: ViewModifier {
+    @EnvironmentObject var store: Store
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { g in
+                        let dx = g.translation.width, dy = g.translation.height
+                        guard abs(dx) > 70, abs(dx) > abs(dy) * 1.8, store.S.profiles.count > 1 else { return }
+                        if store.stepProfile(dx < 0 ? 1 : -1) { Haptic.select() } else { Haptic.edge() }
+                    }
+            )
     }
 }
 

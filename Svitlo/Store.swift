@@ -198,15 +198,29 @@ final class Store: ObservableObject {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) { view = v }
     }
 
+    /// коли востаннє перемикали графік (щоб верхній блок не «спалахував» при перемиканні)
+    var lastSwitch = Date.distantPast
+
     func selectProfile(_ id: String) {
         guard id != S.active else { return }
         let oi = S.profiles.firstIndex(where: { $0.id == S.active }) ?? 0
         let ni = S.profiles.firstIndex(where: { $0.id == id }) ?? 0
         swapDir = ni > oi ? 24 : -24
+        lastSwitch = Date()
         S.active = id
         animTick += 1
         save()
         Live.sync(self)
+    }
+
+    /// Свайп на «Графіку»: d = +1 — наступний графік, -1 — попередній. Повертає, чи перемкнулося.
+    @discardableResult
+    func stepProfile(_ d: Int) -> Bool {
+        guard S.profiles.count > 1, let i = S.profiles.firstIndex(where: { $0.id == S.active }) else { return false }
+        let j = i + d
+        guard S.profiles.indices.contains(j) else { return false }
+        withAnimation(.easeInOut(duration: 0.3)) { selectProfile(S.profiles[j].id) }
+        return true
     }
 
     func addProfile(find: Bool = false) {
