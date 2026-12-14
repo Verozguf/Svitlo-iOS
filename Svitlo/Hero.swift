@@ -16,6 +16,8 @@ struct Hero: View {
     @State private var lastS: Int? = nil
     @State private var swapOn = true
     @State private var heroSize: CGSize = .zero
+    @State private var flash: Double = 0     // спалах (дали світло) або затемнення (вимкнули)
+    @State private var flashOn = true
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -69,6 +71,7 @@ struct Hero: View {
             }
             .opacity(swapOn ? 1 : 0)
             .offset(x: swapOn ? 0 : store.swapDir)
+            .modifier(ProfileSwipe())   // не на весь блок: пігулки графіків угорі гортаються вбік самі
 
             VStack(spacing: 0) {
                 HStack {
@@ -101,6 +104,7 @@ struct Hero: View {
             }
         }
         .foregroundColor(ink)
+        .animation(.easeInOut(duration: 0.5), value: v)
         .padding(.horizontal, 16)
         .padding(.top, pt)
         .padding(.bottom, winter ? 40 : 22)
@@ -112,12 +116,33 @@ struct Hero: View {
                     Garland(v: v, pb: v == 1 ? max(0, 4 - Int(now.timeIntervalSince(store.prevChange(map, now)) / 3600)) : 4,
                             padTop: pt, ink: ink)
                 }
+                // зміна стану: світло дали — біле сяйво розходиться від лампочки; вимкнули — коротке затемнення
+                if flash > 0 {
+                    if flashOn {
+                        RadialGradient(colors: [.white.opacity(0.85), .white.opacity(0)],
+                                       center: UnitPoint(x: 0.8, y: 0.35), startRadius: 0, endRadius: 520 * (1.6 - flash * 0.8))
+                            .opacity(flash)
+                    } else {
+                        Color.black.opacity(0.45 * flash)
+                    }
+                }
             }
             .animation(.easeInOut(duration: 0.5), value: v)
+            .allowsHitTesting(false)
         }
         .clipped()
         .onChange(of: v) { nv in
-            if let l = lastS, l != nv { flip += 1 }
+            let same = Date().timeIntervalSince(store.lastSwitch) > 1.5   // щойно перемкнули графік — не спалах
+            if let l = lastS, l != nv {
+                flip += 1
+                // лише справжня зміна світла в цьому графіку, не перемикання між графіками
+                if same && l != -1 && nv != -1 {
+                    flashOn = nv == 0
+                    flash = 1
+                    withAnimation(.easeOut(duration: nv == 0 ? 1.1 : 0.8)) { flash = 0 }
+                    if nv == 0 { Haptic.on() } else { Haptic.off() }
+                }
+            }
             lastS = nv
         }
         .onAppear { lastS = v }
@@ -326,6 +351,7 @@ struct Orb: View {
                     SVGShape(d: "M50 148h20l-4 8H54z", box: B)
                 }
                 .frame(width: w, height: w)
+                .animation(.easeInOut(duration: 0.5), value: v)
                 .scaleEffect(pop ? 0.7 : 1)
                 .rotationEffect(.degrees(pop ? -8 : 0))
             }
