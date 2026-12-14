@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.2.2"
+    MARKETING_VERSION: "1.0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Svitlo:
@@ -29,6 +29,9 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [ua.svitlo.app.refresh]
         UIUserInterfaceStyle: Automatic
         NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: ua.svitlo.app
+            CFBundleURLSchemes: [svitlo]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app
@@ -41,6 +44,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconWinter
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
   SvitloWidget:

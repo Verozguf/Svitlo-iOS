@@ -51,9 +51,10 @@ enum AppFont {
         var suffix: String { self == .medium ? "Medium" : self == .bold ? "Bold" : "ExtraBold" }
     }
     /// Заголовки й цифри
-    static func unbounded(_ size: CGFloat, _ w: W = .extraBold) -> Font { .custom("Unbounded-" + w.suffix, size: size) }
+    /// Розмір росте разом із системним «Розміром тексту» (Dynamic Type)
+    static func unbounded(_ size: CGFloat, _ w: W = .extraBold) -> Font { .custom("Unbounded-" + w.suffix, size: size, relativeTo: size >= 24 ? .title : .headline) }
     /// Основний текст
-    static func manrope(_ size: CGFloat, _ w: W = .bold) -> Font { .custom("Manrope-" + w.suffix, size: size) }
+    static func manrope(_ size: CGFloat, _ w: W = .bold) -> Font { .custom("Manrope-" + w.suffix, size: size, relativeTo: size >= 17 ? .body : .subheadline) }
 
     /// Шрифти лежать у програмі (Fonts/*.ttf); реєструємо їх при запуску.
     static func register() {

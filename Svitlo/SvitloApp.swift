@@ -3,6 +3,7 @@ import UserNotifications
 
 @main
 struct SvitloApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store.shared
 
     init() {
@@ -17,7 +18,14 @@ struct SvitloApp: App {
                 if UserDefaults.standard.bool(forKey: "shotWidgets") { WidgetsPreview() } else { Root() }
             }
                 .environmentObject(store)
+                .onOpenURL { AppLinks.handleURL($0, store) }
+                .onAppear {
+                    AppLinks.updateShortcuts(store)
+                    if let t = AppLinks.pending { AppLinks.pending = nil; AppLinks.handleShortcut(t, store) }
+                }
                 .preferredColorScheme(store.colorScheme)
+                // великий шрифт підтримуємо, але без найбільших розмірів, які ламають верхній блок
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .tint(Theme.b)
         }
     }
@@ -70,11 +78,11 @@ struct Root: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             Hero(safeTop: safeTop, width: g.size.width).id("top")
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // великі цифри й так великі
                             Group {
                                 switch store.view {
                                 case "profs": ProfilesView()
                                 case "notif": NotifView()
-                                case "log": LogView()
                                 default: TodayView()
                                 }
                             }
@@ -115,6 +123,7 @@ struct Root: View {
                 VStack(spacing: 10) {
                     ToastView()
                     NavBar(scrollTop: {})
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 }
 
                 if store.ob != nil {

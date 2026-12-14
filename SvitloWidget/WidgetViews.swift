@@ -141,6 +141,7 @@ func wseed(_ t: Date) -> Int { Int(t.timeIntervalSince1970 / 600) % 100000 + 7 }
 @available(iOS 17.0, *)
 struct WidgetRoot: View {
     @Environment(\.widgetFamily) var fam
+    @Environment(\.showsWidgetContainerBackground) var showsBG
     let e: Entry
 
     var body: some View {
@@ -154,6 +155,10 @@ struct WidgetRoot: View {
         case .accessoryRectangular:
             RectView(s: s0).containerBackground(for: .widget) { Color.clear }
         default:
+            if fam == .systemSmall && !showsBG {
+                // режим очікування (StandBy) і прозорі місця без фону: великий стан і живий відлік
+                StandByView(s: s0).containerBackground(for: .widget) { Color.clear }
+            } else {
             let many = e.items.count > 1 && (fam == .systemMedium || fam == .systemLarge)
             let list = many ? Array(e.items.prefix(fam == .systemLarge ? 4 : 2)) : [s0]
             let pal = many ? Pal.neutral : Pal.of(s0.none ? -1 : s0.v)
@@ -184,7 +189,30 @@ struct WidgetRoot: View {
             .containerBackground(for: .widget) {
                 ZStack { pal.gradient; if SNOW { SnowLayer(seed: wseed(e.date)) } }
             }
+            }
         }
+    }
+}
+
+/// Малий віджет у режимі очікування: iPhone заряджається лежачи — видно здалеку
+@available(iOS 17.0, *)
+struct StandByView: View {
+    let s: QState
+    var body: some View {
+        let tint: Color = s.none ? .white : s.v == 1 ? Color(hex: 0x86b6ff) : s.v == 0 ? Color(hex: 0xffd400) : .white
+        VStack(alignment: .leading, spacing: 2) {
+            Text(s.whoShort).font(.system(size: 13, weight: .semibold)).opacity(0.7).lineLimit(1)
+            Text(s.label).font(.system(size: 26, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5)
+                .widgetAccentable()
+            if let n = s.next, n.v != -1, n.t > s.at {
+                Text(timerInterval: s.at...n.t, countsDown: true)
+                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                Text(s.nextText(short: true)).font(.system(size: 13, weight: .semibold)).opacity(0.8).lineLimit(1)
+            }
+        }
+        .foregroundColor(tint)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
@@ -205,6 +233,7 @@ struct SingleView: View {
                     Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).padding(.trailing, small ? 26 : 0)
                     Text(s.label).font(.system(size: small ? 21 : large ? 30 : 24, weight: .heavy)).foregroundColor(th.ink)
                         .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 2)
+                        .widgetAccentable()
                     if s.next != nil {
                         Text(s.nextText()).font(.system(size: small ? 13 : large ? 17 : 15, weight: .bold)).foregroundColor(th.ink)
                             .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 3)
@@ -258,8 +287,17 @@ struct SingleView: View {
                     WTicks(color: th.sub, w: w).padding(.top, 3)
                 }
             } else if !small && !s.none {
-                Text(s.tomorrow.map { "Завтра: " + ($0.isEmpty ? "без відключень" : ranges($0)) } ?? "Графік на завтра ще не опубліковано")
-                    .font(.system(size: 11, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).minimumScaleFactor(0.75).padding(.top, 2)
+                if let tm = s.tomorrow, !tm.isEmpty {
+                    // графік на завтра вже є — тонка смуга завтрашнього дня
+                    HStack(spacing: 6) {
+                        Text("Завтра").font(.system(size: 10, weight: .bold)).foregroundColor(th.sub).fixedSize()
+                        DayBar(off: tm, v: 0, w: w - 44, H: 7, nowMin: nil, seed: wseed(s.at) + 3)
+                    }
+                    .padding(.top, 4)
+                } else {
+                    Text(s.tomorrow.map { "Завтра: " + ($0.isEmpty ? "без відключень" : ranges($0)) } ?? "Графік на завтра ще не опубліковано")
+                        .font(.system(size: 11, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).minimumScaleFactor(0.75).padding(.top, 2)
+                }
             }
             if s.stale {
                 Text("немає зв'язку — збережений графік").font(.system(size: 9)).foregroundColor(th.sub).padding(.top, 2)
@@ -346,13 +384,17 @@ struct DayBar: View {
     let H: CGFloat
     let nowMin: Int?
     let seed: Int
+    @Environment(\.widgetRenderingMode) private var rm
 
     var body: some View {
-        let k = min(1, H / 12), O: CGFloat = SNOW ? (4 * k).rounded() : 0
+        // тонований / прозорий початковий екран (iOS 18): кольорів немає, тож світло — напівпрозоре, відключення — суцільне
+        let acc = rm != .fullColor
+        let snowOn = SNOW && !acc
+        let k = min(1, H / 12), O: CGFloat = snowOn ? (4 * k).rounded() : 0
         Canvas { cx, size in
             let w = size.width, R = H / 2
-            let light: Color = v == 0 ? .white : Color(hex: 0xffd400)
-            let offC: Color = v == 1 ? Color(hex: 0x7fa9f2) : Color(hex: 0x0057b7)
+            let light: Color = acc ? .white.opacity(0.3) : v == 0 ? .white : Color(hex: 0xffd400)
+            let offC: Color = acc ? .white : v == 1 ? Color(hex: 0x7fa9f2) : Color(hex: 0x0057b7)
             cx.fill(Path(roundedRect: CGRect(x: 0, y: O, width: w, height: H), cornerRadius: R), with: .color(light))
             for o in off {
                 let x0 = w * CGFloat(o[0]) / 1440, x1 = w * CGFloat(min(o[1], 1440)) / 1440
@@ -361,12 +403,12 @@ struct DayBar: View {
             }
             if let nm = nowMin {
                 let nx = w * CGFloat(nm) / 1440
-                cx.fill(Path(roundedRect: CGRect(x: 0, y: O, width: max(nx, H), height: H), cornerRadius: R), with: .color(.black.opacity(0.22)))
+                if !acc { cx.fill(Path(roundedRect: CGRect(x: 0, y: O, width: max(nx, H), height: H), cornerRadius: R), with: .color(.black.opacity(0.22))) }
                 let x = min(max(nx - 2.5, 0), w - 5)
                 cx.fill(Path(roundedRect: CGRect(x: x, y: O - 1.5, width: 5, height: H + 3), cornerRadius: 2.5), with: .color(.black.opacity(0.45)))
                 cx.fill(Path(roundedRect: CGRect(x: x + 1, y: O - 0.5, width: 3, height: H + 1), cornerRadius: 1.5), with: .color(.white))
             }
-            if SNOW {
+            if snowOn {
                 var rnd = Rnd(seed)
                 let snow = Color.white.opacity(0.96)
                 cx.fill(Path(roundedRect: CGRect(x: 1, y: O - 2 * k, width: w - 2, height: 3.5 * k), cornerRadius: 1.75 * k), with: .color(snow))
@@ -389,6 +431,7 @@ struct DayBar: View {
             }
         }
         .frame(width: w, height: O + H)
+        .widgetAccentable()
     }
 }
 
