@@ -13,7 +13,7 @@ struct SvitloWidgets: WidgetBundle {
     init() { AppFont.register() }
     var body: some Widget {
         StatusWidget()
-        SvitloLive()
+        if #available(iOS 18.0, *) { SvitloLive18() } else { SvitloLive() }
         if #available(iOS 18.0, *) { SvitloControl() }
     }
 }
@@ -109,54 +109,142 @@ struct SvitloLive: Widget {
                 .activityBackgroundTint(Theme.heroBG(ctx.state.v))
                 .activitySystemActionForegroundColor(Theme.heroInk(ctx.state.v))
         } dynamicIsland: { ctx in
-            let s = ctx.state
-            let tint: Color = s.v == 1 ? Color(hex: 0x86b6ff) : Theme.y
-            return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 6) {
-                        Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
-                            .foregroundColor(tint)
-                        Text(Sched.label(s.v)).font(AppFont.unbounded(15)).foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .padding(.leading, 4)
+            SvitloLive.island(ctx)
+        }
+    }
+
+    static func island(_ ctx: ActivityViewContext<SvitloAttributes>) -> DynamicIsland {
+        let s = ctx.state
+        let tint: Color = s.v == 1 ? Color(hex: 0x86b6ff) : Theme.y
+        return DynamicIsland {
+            DynamicIslandExpandedRegion(.leading) {
+                HStack(spacing: 6) {
+                    Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
+                        .foregroundColor(tint)
+                    Text(Sched.label(s.v)).font(AppFont.unbounded(15)).foregroundColor(tint).lineLimit(1).minimumScaleFactor(0.7)
                 }
-                DynamicIslandExpandedRegion(.trailing) {
-                    if let u = s.until {
-                        Text(timerInterval: Date()...max(u, Date()), countsDown: true)
-                            .font(AppFont.unbounded(17, .medium).monospacedDigit())
-                            .foregroundColor(tint)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 96)
-                    }
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(ctx.attributes.name) · черга \(ctx.attributes.q) · \(s.nextText)")
-                            .font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
-                        if let u = s.until, u > s.since {
-                            ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                                .tint(tint)
-                        }
-                    }
-                    .padding(.horizontal, 4)
-                }
-            } compactLeading: {
-                Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
-                    .foregroundColor(tint)
-            } compactTrailing: {
+                .padding(.leading, 4)
+            }
+            DynamicIslandExpandedRegion(.trailing) {
                 if let u = s.until {
                     Text(timerInterval: Date()...max(u, Date()), countsDown: true)
-                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        .font(AppFont.unbounded(17, .medium).monospacedDigit())
                         .foregroundColor(tint)
-                        .frame(maxWidth: 56)
-                } else {
-                    Text(s.v == 0 ? "є" : s.v == 1 ? "нема" : "—").foregroundColor(tint)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 96)
                 }
-            } minimal: {
-                Image(systemName: s.v == 0 ? "lightbulb.fill" : "lightbulb.slash.fill").foregroundColor(tint)
             }
-            .keylineTint(tint)
+            DynamicIslandExpandedRegion(.bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(ctx.attributes.name) · черга \(ctx.attributes.q) · \(s.nextText)")
+                        .font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                    if let u = s.until, u > s.since {
+                        ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                            .tint(tint)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+        } compactLeading: {
+            Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
+                .foregroundColor(tint)
+        } compactTrailing: {
+            if let u = s.until {
+                Text(timerInterval: Date()...max(u, Date()), countsDown: true)
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundColor(tint)
+                    .frame(maxWidth: 56)
+            } else {
+                Text(s.v == 0 ? "є" : s.v == 1 ? "нема" : "—").foregroundColor(tint)
+            }
+        } minimal: {
+            Image(systemName: s.v == 0 ? "lightbulb.fill" : "lightbulb.slash.fill").foregroundColor(tint)
         }
+        .keylineTint(tint)
+    }
+}
+
+/// iOS 18+: та сама активність, але з окремим виглядом для Apple Watch (Smart Stack).
+/// Без цього годинник склеює дві крихітні частини острова, і виходить некрасиво.
+@available(iOS 18.0, *)
+struct SvitloLive18: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: SvitloAttributes.self) { ctx in
+            LiveFamilyView(a: ctx.attributes, s: ctx.state)
+        } dynamicIsland: { ctx in
+            SvitloLive.island(ctx)
+        }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+@available(iOS 18.0, *)
+struct LiveFamilyView: View {
+    @Environment(\.activityFamily) var family
+    let a: SvitloAttributes
+    let s: SvitloAttributes.ContentState
+
+    var body: some View {
+        if family == .small {
+            WatchLiveView(a: a, s: s)
+                .activityBackgroundTint(Color.black)
+                .activitySystemActionForegroundColor(.white)
+        } else {
+            LockView(a: a, s: s)
+                .activityBackgroundTint(Theme.heroBG(s.v))
+                .activitySystemActionForegroundColor(Theme.heroInk(s.v))
+        }
+    }
+}
+
+/// Відлік на Apple Watch: значок у колі, стан, великий таймер і коли зміниться.
+/// Системні шрифти: власні шрифти програми на годиннику недоступні.
+struct WatchLiveView: View {
+    let a: SvitloAttributes
+    let s: SvitloAttributes.ContentState
+
+    var tint: Color { s.v == 1 ? Color(hex: 0x86b6ff) : s.v == 0 ? Theme.y : .gray }
+    var icon: String { s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb" }
+    var short: String { s.v == 0 ? "Світло є" : s.v == 1 ? "Світла немає" : "Графіка немає" }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            ZStack {
+                Circle().fill(tint.opacity(0.22))
+                if let u = s.until, u > s.since {
+                    ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .progressViewStyle(.circular)
+                        .tint(tint)
+                }
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(tint)
+            }
+            .frame(width: 36, height: 36)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(short)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(tint)
+                    .lineLimit(1)
+                if let u = s.until {
+                    Text(timerInterval: Date()...max(u, Date()), countsDown: true)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Text(s.nextText)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.65))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 
