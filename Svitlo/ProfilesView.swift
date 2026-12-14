@@ -108,6 +108,18 @@ struct ProfCard: View {
                     .buttonStyle(Press())
                 }
             }
+            if let url = AppLinks.shareURL(p) {
+                ShareLink(item: url, subject: Text("Графік відключень"),
+                          message: Text("Графік відключень світла «\(store.pname(p))», черга \(p.q). Відкрийте посилання на iPhone, щоб додати його в програму «Світло»:")) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 14, weight: .bold))
+                        Text("Поділитися з рідними").font(AppFont.manrope(15, .bold))
+                    }
+                    .foregroundColor(Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(Press())
+            }
         }
         .padding(14)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

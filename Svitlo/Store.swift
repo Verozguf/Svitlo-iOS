@@ -51,6 +51,7 @@ final class Store: ObservableObject {
         var x = S
         if !setup { x.profiles = []; x.active = nil }
         if let d = try? JSONEncoder().encode(x) { UserDefaults.standard.set(d, forKey: K_SAVE) }
+        AppLinks.updateShortcuts(self)
     }
 
     var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles.first ?? Profile(id: "", name: "", q: "3.1") }
@@ -226,6 +227,26 @@ final class Store: ObservableObject {
         toast(first ? "Готово! Показуємо графік черги \(p.q)" : "Додано: \(name) (\(p.q))")
         Notifier.shared.reschedule(self)
         Live.sync(self)
+    }
+
+    /// Графік, яким поділилися посиланням: на першому запуску — одразу готово, інакше додаємо з підтвердженням-тостом
+    func addShared(name: String, q: String) {
+        if !setup { ob = "first"; finishOB(name: name.isEmpty ? "Дім" : name, q: q); return }
+        if S.profiles.count >= 10 { toast("Можна додати до 10 графіків"); return }
+        let p = Profile(id: uid(), name: name, q: q)
+        S.profiles.append(p)
+        S.active = p.id
+        animTick += 1
+        view = "today"
+        save()
+        Notifier.shared.reschedule(self)
+        Live.sync(self)
+        toast("Додано графік: \(pname(p)) (\(q))") { [weak self] in
+            guard let self else { return }
+            self.S.profiles.removeAll { $0.id == p.id }
+            if self.S.active == p.id { self.S.active = self.S.profiles.first?.id }
+            self.save(); Notifier.shared.reschedule(self); Live.sync(self)
+        }
     }
 
     func deleteProfile(_ id: String) {

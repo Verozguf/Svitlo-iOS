@@ -1,0 +1,69 @@
+import SwiftUI
+import UIKit
+
+// Швидкі дії на іконці (довге натискання) і посилання «додати графік» svitlo://add?q=4.2&name=Батьки
+
+@MainActor
+enum AppLinks {
+    /// дія чи посилання, що прийшли до того, як інтерфейс готовий
+    static var pending: String? = nil
+
+    /// Швидкі дії: до 4 графіків — одним дотиком показати потрібний
+    static func updateShortcuts(_ store: Store) {
+        guard store.setup else { UIApplication.shared.shortcutItems = []; return }
+        UIApplication.shared.shortcutItems = store.S.profiles.prefix(4).map { p in
+            UIApplicationShortcutItem(type: "p:" + p.id, localizedTitle: store.pname(p),
+                                      localizedSubtitle: "Черга " + p.q,
+                                      icon: UIApplicationShortcutIcon(systemImageName: p.id == store.S.active ? "lightbulb.fill" : "house"))
+        }
+    }
+
+    static func handleShortcut(_ type: String, _ store: Store) {
+        guard type.hasPrefix("p:") else { return }
+        let id = String(type.dropFirst(2))
+        guard store.S.profiles.contains(where: { $0.id == id }) else { return }
+        store.selectProfile(id)
+        store.show("today")
+        store.scrollTopTick += 1
+    }
+
+    /// Посилання для рідних: відкриває програму й пропонує додати графік
+    static func shareURL(_ p: Profile) -> URL? {
+        var c = URLComponents(string: SITE + "/add")
+        c?.queryItems = [URLQueryItem(name: "q", value: p.q), URLQueryItem(name: "name", value: p.name)]
+        return c?.url
+    }
+
+    /// svitlo://add?q=…&name=…  або  https://…/add?q=…&name=…
+    static func handleURL(_ url: URL, _ store: Store) {
+        let c = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let isAdd = url.host == "add" || url.path == "/add"
+        guard isAdd, let q = c?.queryItems?.first(where: { $0.name == "q" })?.value, QS.contains(q) else { return }
+        let name = String((c?.queryItems?.first(where: { $0.name == "name" })?.value ?? "").prefix(40))
+        if let p = store.S.profiles.first(where: { $0.q == q && $0.name == name }), store.setup {
+            store.selectProfile(p.id); store.show("today"); store.toast("Цей графік уже є: \(store.pname(p))")
+            return
+        }
+        store.addShared(name: name, q: q)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let it = options.shortcutItem { AppLinks.pending = it.type }   // делегат викликається в головному потоці
+        let c = UISceneConfiguration(name: nil, sessionRole: session.role)
+        c.delegateClass = SceneDelegate.self
+        return c
+    }
+}
+
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        let t = shortcutItem.type
+        Task { @MainActor in AppLinks.handleShortcut(t, Store.shared) }
+        completionHandler(true)
+    }
+}

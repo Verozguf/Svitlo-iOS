@@ -3,6 +3,7 @@ import UserNotifications
 
 @main
 struct SvitloApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store.shared
 
     init() {
@@ -17,6 +18,11 @@ struct SvitloApp: App {
                 if UserDefaults.standard.bool(forKey: "shotWidgets") { WidgetsPreview() } else { Root() }
             }
                 .environmentObject(store)
+                .onOpenURL { AppLinks.handleURL($0, store) }
+                .onAppear {
+                    AppLinks.updateShortcuts(store)
+                    if let t = AppLinks.pending { AppLinks.pending = nil; AppLinks.handleShortcut(t, store) }
+                }
                 .preferredColorScheme(store.colorScheme)
                 .tint(Theme.b)
         }

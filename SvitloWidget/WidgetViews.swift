@@ -258,8 +258,17 @@ struct SingleView: View {
                     WTicks(color: th.sub, w: w).padding(.top, 3)
                 }
             } else if !small && !s.none {
-                Text(s.tomorrow.map { "Завтра: " + ($0.isEmpty ? "без відключень" : ranges($0)) } ?? "Графік на завтра ще не опубліковано")
-                    .font(.system(size: 11, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).minimumScaleFactor(0.75).padding(.top, 2)
+                if let tm = s.tomorrow, !tm.isEmpty {
+                    // графік на завтра вже є — тонка смуга завтрашнього дня
+                    HStack(spacing: 6) {
+                        Text("Завтра").font(.system(size: 10, weight: .bold)).foregroundColor(th.sub).fixedSize()
+                        DayBar(off: tm, v: 0, w: w - 44, H: 7, nowMin: nil, seed: wseed(s.at) + 3)
+                    }
+                    .padding(.top, 4)
+                } else {
+                    Text(s.tomorrow.map { "Завтра: " + ($0.isEmpty ? "без відключень" : ranges($0)) } ?? "Графік на завтра ще не опубліковано")
+                        .font(.system(size: 11, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).minimumScaleFactor(0.75).padding(.top, 2)
+                }
             }
             if s.stale {
                 Text("немає зв'язку — збережений графік").font(.system(size: 9)).foregroundColor(th.sub).padding(.top, 2)
