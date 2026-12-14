@@ -1,6 +1,10 @@
 {
   "images" : [
-    { "filename" : "icon-winter-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
+    { "filename" : "icon-winter-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
+      "filename" : "icon-winter-dark-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ],
+      "filename" : "icon-winter-tinted-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
   ],
   "info" : { "author" : "xcode", "version" : 1 }
 }
