@@ -3,7 +3,10 @@ import Combine
 
 // Верхній блок (header#hero): графіки-«пігулки», стан, відлік, лампочка, смужка доби, гірлянда й сніг.
 
-func isWinter(_ d: Date = Date()) -> Bool { [12, 1, 2].contains(K.parts(d).month ?? 0) }
+/// Зимове оформлення (грудень–лютий); вимикається в «Налаштуваннях» → «Оформлення»
+func isWinter(_ d: Date = Date()) -> Bool {
+    !UserDefaults.standard.bool(forKey: "winterOff") && [12, 1, 2].contains(K.parts(d).month ?? 0)
+}
 
 struct Hero: View {
     @EnvironmentObject var store: Store

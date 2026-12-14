@@ -48,10 +48,13 @@ final class Notifier {
         let n = UNMutableNotificationContent()
         n.title = "Сповіщення працюють"
         n.body = "Ви отримаєте повідомлення перед відключенням і коли графік зміниться."
-        n.sound = .default
+        n.sound = Notifier.switchSound
         c.add(UNNotificationRequest(identifier: "test", content: n, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
         store.toast("Надіслано — сповіщення прийде за кілька секунд")
     }
+
+    /// Свій звук сповіщень про світло (Svitlo/Sounds/switch.wav, «клац вимикача»)
+    static let switchSound = UNNotificationSound(named: UNNotificationSoundName("switch.wav"))
 
     /// Спрацювати в момент t. Інтервал, а не календарна дата: не залежить від часового поясу телефона
     static func trigger(_ t: Date) -> UNTimeIntervalNotificationTrigger {
@@ -110,7 +113,7 @@ final class Notifier {
                     let n = UNMutableNotificationContent()
                     n.title = label(p) + ": відключення о " + fm(o[0])
                     n.body = "Через " + (dt >= 60 ? "\(dt / 60) год \(dt % 60) хв" : "\(dt) хв") + " світла не буде до " + fm(o[1] >= 1440 ? 1440 : o[1]) + ". Встигніть зарядити пристрої."
-                    n.sound = .default
+                    n.sound = Notifier.switchSound
                     n.threadIdentifier = "lead-" + p.q
                     let trig = Notifier.trigger(fire)
                     out.append(UNNotificationRequest(identifier: "lead-\(p.id)-\(k)-\(o[0])", content: n, trigger: trig))
@@ -134,7 +137,7 @@ final class Notifier {
                 if inQuiet(N.quiet, K.minute(ch.t)) { continue }
                 let after = Sched.nextChange(map, ch.t.addingTimeInterval(1))
                 let n = UNMutableNotificationContent()
-                n.sound = .default
+                n.sound = Notifier.switchSound
                 n.threadIdentifier = "flip-" + p.q
                 if ch.v == 1 {
                     n.title = label(p) + ": світло вимкнули"

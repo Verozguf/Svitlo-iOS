@@ -13,6 +13,7 @@ struct NotifView: View {
     @State private var pickSet: (Date) -> Void = { _ in }
 
     @State private var icon = UIApplication.shared.alternateIconName ?? ""
+    @State private var winterOff = UserDefaults.standard.bool(forKey: "winterOff")
 
     var body: some View {
         let N = store.S.notif
@@ -102,6 +103,19 @@ struct NotifView: View {
             Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
                 get: { store.S.theme },
                 set: { v in withAnimation(.easeInOut(duration: 0.35)) { store.S.theme = v }; store.save() }))
+
+            Card {
+                SwRow(title: "Зимове оформлення", sub: "Сніг, гірлянда й павербанк з грудня по лютий", on: Binding(
+                    get: { !winterOff },
+                    set: { v in
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            winterOff = !v
+                            UserDefaults.standard.set(!v, forKey: "winterOff")
+                            store.objectWillChange.send()
+                        }
+                    }), top: false)
+            }
+            .padding(.top, 12)
 
             if UIApplication.shared.supportsAlternateIcons {
                 Mute(t: "Іконка програми").padding(.top, 14).padding(.bottom, 6)
