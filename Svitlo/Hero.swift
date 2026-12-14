@@ -71,7 +71,6 @@ struct Hero: View {
             }
             .opacity(swapOn ? 1 : 0)
             .offset(x: swapOn ? 0 : store.swapDir)
-            .modifier(ProfileSwipe())   // не на весь блок: пігулки графіків угорі гортаються вбік самі
 
             VStack(spacing: 0) {
                 HStack {

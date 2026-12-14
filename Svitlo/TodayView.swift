@@ -11,7 +11,6 @@ struct TodayView: View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             content(ctx.date)
         }
-        .modifier(ProfileSwipe())
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
         }

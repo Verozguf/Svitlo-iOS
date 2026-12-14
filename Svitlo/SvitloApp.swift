@@ -97,7 +97,10 @@ struct Root: View {
                         }
                         // скільки сторінку потягнули вниз понад верх; сама сторінка при цьому стоїть на місці
                         .background(alignment: .top) {
-                            PullObserver(onPull: { y in onPull(y) }, onRelease: { y in onRelease(y) }).frame(height: 1)
+                            PullObserver(onPull: { y in onPull(y) }, onRelease: { y in onRelease(y) }, onSwipe: { d in
+                                guard store.view == "today", store.S.profiles.count > 1 else { return }
+                                if store.stepProfile(d) { Haptic.select() } else { Haptic.edge() }
+                            }).frame(height: 1)
                         }
                         .offset(y: -max(0, pull))
                     }
