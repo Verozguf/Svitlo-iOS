@@ -74,7 +74,6 @@ struct Root: View {
                                 switch store.view {
                                 case "profs": ProfilesView()
                                 case "notif": NotifView()
-                                case "log": LogView()
                                 default: TodayView()
                                 }
                             }

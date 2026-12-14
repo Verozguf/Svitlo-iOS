@@ -21,11 +21,12 @@ struct TodayView: View {
         let p = store.cur
         let map = store.dayMap(p.q)
         let d = K.addDays(now, store.selDay)
-        let m = map[K.key(d)]
+        // вчора: з графіка, а якщо його там уже немає — зі збереженої історії
+        let m = map[K.key(d)] ?? (store.selDay == -1 ? store.S.hist[K.key(d)]?[p.q].map { DayM(off: $0, was: [], shifted: false) } : nil)
 
         VStack(alignment: .leading, spacing: 0) {
             DispView(p: p, d: d)
-            Seg(items: [(0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay) { _ in store.animTick += 1 }
+            Seg(items: [(-1, "Вчора"), (0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay) { _ in store.animTick += 1 }
                 .padding(.vertical, 10)
             Mute(t: K.fdate(d) + (m?.shifted == true ? " · графік змінено" : ""))
             if let src = store.sourceLabel(p.q, K.key(d)) {
@@ -47,7 +48,7 @@ struct TodayView: View {
                     SumTile(min: 1440 - off, label: "зі світлом", bg: Theme.y, fg: Color(hex: 0x111111), sub: Color.black.opacity(0.65))
                 }
                 .padding(.top, 16).padding(.bottom, 6)
-                let nm = store.selDay == 0 ? K.minute(now) : -1
+                let nm = store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1
                 VStack(spacing: 0) {
                     ForEach(Array(P.enumerated()), id: \.offset) { i, x in
                         let isNow = nm >= x[0] && nm < x[1]
@@ -64,7 +65,7 @@ struct TodayView: View {
                 }
                 .padding(.vertical, 16)
             } else {
-                EmptyDay(tomorrow: store.selDay == 1)
+                EmptyDay(tomorrow: store.selDay == 1, yesterday: store.selDay == -1)
             }
 
             BigButton(action: shareImage) {
@@ -184,13 +185,14 @@ struct KeyItem: View {
 struct EmptyDay: View {
     @EnvironmentObject var store: Store
     let tomorrow: Bool
+    var yesterday = false
     var body: some View {
         let n = store.S.notif
         VStack(spacing: 8) {
             SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
-            Text(tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
+            Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
                 .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
-            Text(tomorrow ? (n.on && n.tmr ? "Обленерго зазвичай публікує його ввечері. Щойно з’явиться — прийде сповіщення." : "Обленерго зазвичай публікує його ввечері.") : "Спробуйте оновити трохи пізніше.")
+            Text(yesterday ? "Програма не встигла його зберегти." : tomorrow ? (n.on && n.tmr ? "Обленерго зазвичай публікує його ввечері. Щойно з’явиться — прийде сповіщення." : "Обленерго зазвичай публікує його ввечері.") : "Спробуйте оновити трохи пізніше.")
                 .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if tomorrow && !(n.on && n.tmr) {
