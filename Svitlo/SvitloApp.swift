@@ -160,12 +160,12 @@ struct Root: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
-                if phase == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 120_000 { await store.load() }
+                if phase == .active && store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }
         .onChange(of: phase) { p in
-            if p == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 60_000 { Task { await store.load() } }
+            if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store) }
         }
     }

@@ -31,6 +31,10 @@ final class Store: ObservableObject {
     /// Після перезавантаження iOS може запустити програму у фоні ще до першого розблокування.
     /// Тоді налаштування недоступні для читання, і порожній стан не можна зберігати поверх справжнього.
     private(set) var locked = false
+    /// коли востаннє пробували оновити (вдало чи ні) — щоб без мережі не смикати сервер кожні 15 с
+    var triedAt: Double = 0
+    /// мс від останньої спроби або успіху
+    var sinceLoad: Double { Date().timeIntervalSince1970 * 1000 - max(S.fetchedAt, triedAt) }
     private var unlockObs: NSObjectProtocol? = nil
 
     /// Запасна копія у файлі без шифрування до розблокування (графіки й налаштування — не секрет).
@@ -155,6 +159,7 @@ final class Store: ObservableObject {
     func load(background: Bool = false) async {
         if loading || locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
         loading = true
+        triedAt = Date().timeIntervalSince1970 * 1000
         defer { loading = false }
         do {
             if let demo = Store.demoDoc() {
@@ -284,7 +289,7 @@ final class Store: ObservableObject {
         withAnimation(.easeOut(duration: 0.3)) { ob = nil }
         animTick += 1
         view = "today"
-        toast(first ? "Готово! Показуємо графік черги \(p.q)" : "Додано: \(name) (\(p.q))")
+        toast(first ? "Готово! Показуємо графік черги \(p.q)" : "Додано: \(pname(p))" + (p.name.isEmpty ? "" : " (\(p.q))"))
         Notifier.shared.reschedule(self)
         Live.sync(self)
     }

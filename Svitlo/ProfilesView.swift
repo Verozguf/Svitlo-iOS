@@ -161,6 +161,7 @@ struct ProfCard: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(me ? Theme.ink : .clear, lineWidth: 3))
         .onAppear { name = p.name }
+        .onDisappear { if focus { commit() } }   // перейшли на іншу вкладку, не закривши клавіатуру
         .onChange(of: p.name) { v in if !focus { name = v } }
     }
 
