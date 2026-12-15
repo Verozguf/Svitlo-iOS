@@ -129,24 +129,7 @@ struct NotifView: View {
                     }))
             }
 
-            if let exp = Signing.expires {
-                let left = Signing.left()
-                let soon = exp.timeIntervalSinceNow < 24 * 3600
-                H3(t: "Підпис програми")
-                Card {
-                    Text(left.map { "Дійсний ще " + $0 } ?? "Підпис сплив")
-                        .font(AppFont.unbounded(18, .bold))
-                        .foregroundColor(soon ? Theme.red : Theme.ink)
-                    Text("До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
-                         + (soon ? "Перевстановіть програму через Sideloadly — дані збережуться."
-                                 : "За добу до кінця прийде нагадування перевстановити програму через Sideloadly."))
-                        .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 4)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("signCard")
-            }
+            SignCard()
 
             Mute(t: appVersion, size: 13)
                 .frame(maxWidth: .infinity)
@@ -293,5 +276,32 @@ struct TimeSheet: View {
 private struct SheetSize: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) { content.presentationDetents([.height(380)]) } else { content }
+    }
+}
+
+/// «Підпис програми · Дійсний ще 5 дн 3 год» — окремо, щоб компілятор не захлинувся тілом налаштувань
+struct SignCard: View {
+    var body: some View {
+        if let exp = Signing.expires {
+            let soon = exp.timeIntervalSinceNow < 24 * 3600
+            let title = Signing.left().map { "Дійсний ще " + $0 } ?? "Підпис сплив"
+            let when = "До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
+            let tip = soon ? "Перевстановіть програму через Sideloadly — дані збережуться."
+                           : "За добу до кінця прийде нагадування перевстановити програму через Sideloadly."
+            VStack(alignment: .leading, spacing: 0) {
+                H3(t: "Підпис програми")
+                Card {
+                    Text(title)
+                        .font(AppFont.unbounded(18, .bold))
+                        .foregroundColor(soon ? Theme.red : Theme.ink)
+                    Text(when + tip)
+                        .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("signCard")
+            }
+        }
     }
 }
