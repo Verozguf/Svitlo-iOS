@@ -286,8 +286,8 @@ struct SignCard: View {
             let soon = exp.timeIntervalSinceNow < 24 * 3600
             let title = Signing.left().map { "Дійсний ще " + $0 } ?? "Підпис сплив"
             let when = "До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
-            let tip = soon ? "Перевстановіть програму через Sideloadly — дані збережуться."
-                           : "За добу до кінця прийде нагадування перевстановити програму через Sideloadly."
+            let tip = soon ? "Оновіть підпис в AltStore (Refresh) або перевстановіть через Sideloadly — дані збережуться."
+                           : "За добу до кінця прийде нагадування оновити підпис в AltStore або через Sideloadly."
             VStack(alignment: .leading, spacing: 0) {
                 H3(t: "Підпис програми")
                 Card {

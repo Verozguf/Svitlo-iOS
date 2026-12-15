@@ -6,10 +6,11 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+  developmentLanguage: uk
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.3.7"
+    MARKETING_VERSION: "1.0.3.8"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Svitlo:
@@ -40,7 +41,8 @@ targets:
         PRODUCT_NAME: Svitlo
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Світло
+        # Латиницею: AltStore робить з цієї назви App ID, а Apple не приймає кирилицю. На екрані — «Світло» з InfoPlist.strings.
+        INFOPLIST_KEY_CFBundleDisplayName: Svitlo
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -60,12 +62,13 @@ targets:
     info:
       path: SvitloWidget/Info.plist
       properties:
-        CFBundleDisplayName: Світло
+        CFBundleDisplayName: Svitlo
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app.widget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXT
         PRODUCT_NAME: SvitloWidget
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES

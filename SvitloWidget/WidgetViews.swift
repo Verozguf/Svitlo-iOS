@@ -70,6 +70,9 @@ func widgetSel(_ qs: [(String, String)]) -> (Int, String) {
     return (UserDefaults.standard.integer(forKey: key) % max(1, qs.count), key)
 }
 
+// Дії кнопок віджета існують ЛИШЕ в розширенні віджета (WIDGET_EXT). Якщо той самий AppIntent є і в програмі,
+// iOS виконує його в процесі програми (коли вона висить у фоні) — і віджет не бачить змін у своїх UserDefaults.
+#if WIDGET_EXT
 /// Кнопка на малому віджеті: показати наступний графік із вибраних у налаштуваннях віджета
 @available(iOS 17.0, *)
 struct NextQueue: AppIntent {
@@ -101,6 +104,25 @@ struct RefreshWidget: AppIntent {
         return .result()
     }
 }
+#endif
+
+/// Кнопка-дія віджета; у самій програмі (прев'ю для знімків) — лише картинка, без дії.
+enum WAct { case refresh, next(String, Int) }
+@available(iOS 17.0, *)
+struct WButton<L: View>: View {
+    let act: WAct
+    @ViewBuilder let label: () -> L
+    var body: some View {
+        #if WIDGET_EXT
+        switch act {
+        case .refresh: Button(intent: RefreshWidget(), label: label).buttonStyle(.plain)
+        case .next(let k, let n): Button(intent: NextQueue(key: k, count: n), label: label).buttonStyle(.plain)
+        }
+        #else
+        label()
+        #endif
+    }
+}
 
 /// «↻ 12:43» — коли віджет востаннє оновлювався; натискання оновлює
 @available(iOS 17.0, *)
@@ -108,7 +130,7 @@ struct RefreshChip: View {
     let at: Date
     let color: Color
     var body: some View {
-        Button(intent: RefreshWidget()) {
+        WButton(act: .refresh) {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .heavy))
                 Text(K.tm(at)).font(.system(size: 10, weight: .semibold)).monospacedDigit()
@@ -117,7 +139,6 @@ struct RefreshChip: View {
             .padding(.horizontal, 6).frame(height: 20)
             .background(Capsule().fill(color.opacity(0.14)))
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Оновити графік")
     }
 }
@@ -209,14 +230,13 @@ struct WidgetRoot: View {
                 .overlay(alignment: .bottomTrailing) {
                     // малий віджет: «↻» над смугою дня
                     if fam == .systemSmall {
-                        Button(intent: RefreshWidget()) {
+                        WButton(act: .refresh) {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 10, weight: .heavy))
                                 .foregroundColor(pal.ink)
                                 .frame(width: 22, height: 22)
                                 .background(Circle().fill(pal.ink.opacity(0.14)))
                         }
-                        .buttonStyle(.plain)
                         .padding(.trailing, 8).padding(.bottom, 36)
                         .accessibilityLabel("Оновити графік")
                     }
@@ -224,14 +244,13 @@ struct WidgetRoot: View {
                 .overlay(alignment: .topTrailing) {
                     // кілька графіків, а показано один (малий віджет) — кнопка «наступний»
                     if !many && e.items.count > 1 && !e.key.isEmpty {
-                        Button(intent: NextQueue(key: e.key, count: e.items.count)) {
+                        WButton(act: .next(e.key, e.items.count)) {
                             Image(systemName: "arrow.left.arrow.right")
                                 .font(.system(size: 11, weight: .heavy))
                                 .foregroundColor(pal.ink)
                                 .frame(width: 26, height: 26)
                                 .background(Circle().fill(pal.ink.opacity(0.14)))
                         }
-                        .buttonStyle(.plain)
                         .padding(8)
                         .accessibilityLabel("Наступний графік")
                     }

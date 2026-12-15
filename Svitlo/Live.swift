@@ -42,6 +42,7 @@ enum Live {
         guard #available(iOS 16.2, *) else {
             return store.S.notif.live ? "Потрібна iOS 16.2 або новіша" : nil
         }
+        if store.locked { return nil }
         let acts = Activity<SvitloAttributes>.activities
         let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
         let want = store.setup && store.S.notif.live && allowed
@@ -57,9 +58,9 @@ enum Live {
         let v = Sched.valAt(map, now)
         let n = v == -1 ? nil : Sched.nextChange(map, now)
         let state = SvitloAttributes.ContentState(v: v, since: Sched.prevChange(map, now), until: n?.t,
-                                                  nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now))
+                                                  nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now), winter: isWinter(now))
         let name = store.pname(p)
-        let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)"
+        let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)"
         if key == last && !force && !acts.isEmpty { return nil }
         let content = ActivityContent(state: state, staleDate: n?.t)
         if let a = acts.first(where: { $0.attributes.q == p.q && $0.attributes.name == name }) {

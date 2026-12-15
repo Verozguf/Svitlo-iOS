@@ -115,6 +115,13 @@ struct Root: View {
                 }
                 .ignoresSafeArea(edges: [.top, .bottom])
 
+                // смуга під годинником і значками: при прокрутці текст не налазить на статус-бар
+                StatusShade(height: safeTop)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                    .zIndex(4)
+
                 // значок оновлення виїжджає згори, крутиться, поки йде оновлення, і заїжджає назад
                 PullSpinner(pull: pull, spinning: refreshing)
                     .offset(y: refreshing ? safeTop + 8 : -48 + min(1, pull / PULL) * (safeTop + 56))
@@ -153,12 +160,12 @@ struct Root: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
-                if phase == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 120_000 { await store.load() }
+                if phase == .active && store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }
         .onChange(of: phase) { p in
-            if p == .active && Date().timeIntervalSince1970 * 1000 - store.S.fetchedAt > 60_000 { Task { await store.load() } }
+            if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store) }
         }
     }
@@ -182,5 +189,20 @@ struct PullSpinner: View {
             .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
             .onChange(of: spinning) { v in spin = v }
             .accessibilityLabel(spinning ? "Оновлення графіка" : "")
+    }
+}
+
+/// Тло під статус-баром кольору верхнього блоку (світло є / немає), щоб прокручений вміст не налазив на годинник.
+struct StatusShade: View {
+    @EnvironmentObject var store: Store
+    let height: CGFloat
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let v = store.valAt(store.dayMap(store.cur.q), ctx.date)
+            Theme.heroBG(v)
+                .frame(height: height)
+                .animation(.easeInOut(duration: 0.5), value: v)
+        }
+        .accessibilityHidden(true)
     }
 }

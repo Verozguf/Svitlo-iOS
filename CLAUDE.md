@@ -52,3 +52,14 @@ Mac немає: усе на GitHub Actions (macos-15). Хвилини macOS ра
 ## Автоперевірка перед релізом
 
 `SvitloUITests/` — UI-тести в симуляторі (свайп між графіками, вкладки). build.yml запускає їх перед збіркою .ipa; якщо тест падає, релізу немає. Кожен новий жест чи кнопку, які не видно на знімку, покривати таким тестом — «компілюється» не означає «працює».
+
+## README
+
+`README.md` — для користувачів (що вміє, як встановити, підпис на 7 днів). Технічне пишемо сюди, у CLAUDE.md.
+Збірка на Mac (необов'язково): `brew install xcodegen && xcodegen generate && open Svitlo.xcodeproj`.
+На злитті в `main` автоперевірка пропускається, якщо той самий код (однакове дерево) уже успішно зібрано на гілці.
+
+## Назва програми й AltStore
+
+`CFBundleDisplayName` у Info.plist — латиницею (`Svitlo`): AltStore створює з неї назву App ID, а Apple відкидає кирилицю
+(«The name " " contains invalid characters»). На екрані iPhone «Світло» береться з `uk.lproj`/`en.lproj/InfoPlist.strings`.

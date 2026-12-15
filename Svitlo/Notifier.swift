@@ -11,6 +11,7 @@ final class Notifier {
     static let bgID = "ua.svitlo.app.refresh"
 
     private let c = UNUserNotificationCenter.current()
+    private var chain: Task<Void, Never>? = nil
     var status: UNAuthorizationStatus = .notDetermined
 
     func refreshStatus() async -> UNAuthorizationStatus {
@@ -88,10 +89,10 @@ final class Notifier {
             var day = exp.addingTimeInterval(-24 * 3600)
             if inQuiet(N.quiet, K.minute(day)) { day = quietEnd(N.quiet, after: day) }
             plan.append(("sign-1d", day, "Підпис програми спливає " + (K.dayDiff(exp, day) > 0 ? "завтра" : "сьогодні") + " о " + K.tm(exp)
-                         + ". Перевстановіть «Світло» через Sideloadly, щоб вона й далі відкривалася. Дані збережуться."))
+                         + ". Оновіть його в AltStore (Refresh) або перевстановіть «Світло» через Sideloadly. Дані збережуться."))
             let late = exp.addingTimeInterval(-3 * 3600)
             if !inQuiet(N.quiet, K.minute(late)) {
-                plan.append(("sign-3h", late, "Через 3 години програма перестане відкриватися: підпис спливає о " + K.tm(exp) + ". Перевстановіть її через Sideloadly."))
+                plan.append(("sign-3h", late, "Через 3 години програма перестане відкриватися: підпис спливає о " + K.tm(exp) + ". Оновіть його в AltStore або через Sideloadly."))
             }
             var drop: [String] = ["sign-1d", "sign-3h"]
             for (id, t, body) in plan where t > now && t < exp {
@@ -108,10 +109,14 @@ final class Notifier {
 
     /// Перепланувати попередження перед відключеннями (сьогодні й завтра).
     func reschedule(_ store: Store) {
+        if store.locked { return }   // дані ще не прочитано: не прибирати справжні сповіщення
         scheduleSign(store)
         let N = store.S.notif
         let reqs = buildLead(store)
-        Task {
+        // По черзі: інакше старіше перепланування може закінчитися пізніше і прибрати щойно додані сповіщення.
+        let prev = chain
+        chain = Task {
+            await prev?.value
             // Прибираємо лише застарілі. Ті самі ідентифікатори add() просто замінює:
             // якщо їх спершу видалити, iOS може виконати видалення вже ПІСЛЯ додавання,
             // і щойно заплановані сповіщення зникають.
@@ -124,7 +129,15 @@ final class Notifier {
         }
     }
 
+    /// iOS тримає не більше 64 запланованих сповіщень і решту мовчки відкидає.
+    /// Лишаємо 60 найближчих (ще 2 місця — нагадування про підпис).
     private func buildLead(_ store: Store) -> [UNNotificationRequest] {
+        let all = buildLeadAll(store)
+        func at(_ r: UNNotificationRequest) -> Date { (r.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() ?? .distantFuture }
+        return Array(all.sorted { at($0) < at($1) }.prefix(60))
+    }
+
+    private func buildLeadAll(_ store: Store) -> [UNNotificationRequest] {
         let N = store.S.notif
         var out: [UNNotificationRequest] = []
         guard store.setup, N.on else { return out }
