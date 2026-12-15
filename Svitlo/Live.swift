@@ -42,6 +42,7 @@ enum Live {
         guard #available(iOS 16.2, *) else {
             return store.S.notif.live ? "Потрібна iOS 16.2 або новіша" : nil
         }
+        if store.locked { return nil }
         let acts = Activity<SvitloAttributes>.activities
         let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
         let want = store.setup && store.S.notif.live && allowed

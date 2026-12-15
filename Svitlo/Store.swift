@@ -30,7 +30,7 @@ final class Store: ObservableObject {
 
     /// Після перезавантаження iOS може запустити програму у фоні ще до першого розблокування.
     /// Тоді налаштування недоступні для читання, і порожній стан не можна зберігати поверх справжнього.
-    private var locked = false
+    private(set) var locked = false
     private var unlockObs: NSObjectProtocol? = nil
 
     /// Запасна копія у файлі без шифрування до розблокування (графіки й налаштування — не секрет).
@@ -68,7 +68,7 @@ final class Store: ObservableObject {
         if locked {
             unlockObs = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                                object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.reloadAfterUnlock() }
+                Task { @MainActor in self?.reloadAfterUnlock() }
             }
         }
     }
@@ -165,6 +165,7 @@ final class Store: ObservableObject {
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
             loadErr = nil
+            S.fetchedAt = Date().timeIntervalSince1970 * 1000
             if had && background { Notifier.shared.notifyChanges(before: oldDoc, after: j, store: self) }
             if had && !background {
                 var changed: [String] = []
@@ -186,7 +187,6 @@ final class Store: ObservableObject {
         } catch {
             loadErr = "помилка мережі"
         }
-        S.fetchedAt = Date().timeIntervalSince1970 * 1000
         keepHist()
         save()
         Notifier.shared.reschedule(self)
