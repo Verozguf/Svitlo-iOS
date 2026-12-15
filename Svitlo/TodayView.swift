@@ -240,9 +240,20 @@ struct DispView: View {
     /// Якщо так — розбіжності немає (сервер міг лишити стару позначку), і попередження не потрібне.
     static func same(_ a: [[Int]], _ b: [[Int]]) -> Bool {
         func norm(_ x: [[Int]]) -> [[Int]] {
+            var rs: [[Int]] = []
+            for v in x where v.count >= 2 {
+                let a: Int = max(0, v[0])
+                let b: Int = min(1440, v[v.count - 1])
+                if b > a { rs.append([a, b]) }
+            }
+            rs.sort { (p: [Int], q: [Int]) -> Bool in p[0] < q[0] }
             var out: [[Int]] = []
-            for r in x.compactMap({ $0.count >= 2 ? [max(0, $0[0]), min(1440, $0[$0.count - 1])] : nil }).filter({ $0[1] > $0[0] }).sorted(by: { $0[0] < $1[0] }) {
-                if let l = out.last, r[0] <= l[1] { out[out.count - 1][1] = max(l[1], r[1]) } else { out.append(r) }
+            for r in rs {
+                if let l = out.last, r[0] <= l[1] {
+                    out[out.count - 1][1] = max(l[1], r[1])
+                } else {
+                    out.append(r)
+                }
             }
             return out
         }
