@@ -24,6 +24,7 @@ targets:
       - target: SvitloWidget
     scheme:
       testTargets:
+        - SvitloTests
         - SvitloUITests
     info:
       path: Svitlo/Info.plist
@@ -86,5 +87,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Svitlo
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+  SvitloTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - SvitloTests
+    dependencies:
+      - target: Svitlo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Svitlo.app/Svitlo
+        BUNDLE_LOADER: $(TEST_HOST)
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic

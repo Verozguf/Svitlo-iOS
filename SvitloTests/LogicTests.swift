@@ -1,0 +1,149 @@
+import XCTest
+import UserNotifications
+@testable import Svitlo
+
+/// Модульні тести розрахунків: графік, стан, зміни, сповіщення, тиша, північ.
+/// Дати — відносно «сьогодні» за Києвом, тож тести не застаріють.
+@MainActor
+final class LogicTests: XCTestCase {
+    let d1 = K.key(K.addDays(Date(), 1))   // завтра
+    let d2 = K.key(K.addDays(Date(), 2))   // післязавтра
+
+    /// документ у форматі сервера: [дата: [черга: [[від, до] у хвилинах]]]
+    func doc(_ days: [String: [String: [[Int]]]]) -> Doc {
+        let keys = days.keys.sorted()
+        func part(_ k: String) -> String {
+            let qs = (days[k] ?? [:]).map { q, L in
+                "\"\(q)\":{\"outages\":[" + L.map { "{\"from\":\"\(fm($0[0]))\",\"to\":\"\(fm($0[1]))\"}" }.joined(separator: ",") + "]}"
+            }.joined(separator: ",")
+            return "{\"date\":\"\(k)\",\"sourceStatus\":\"live\",\"queues\":{\(qs)}}"
+        }
+        var j: [String] = []
+        if keys.count > 0 { j.append("\"today\":" + part(keys[0])) }
+        if keys.count > 1 { j.append("\"tomorrow\":" + part(keys[1])) }
+        return try! JSONDecoder().decode(Doc.self, from: Data(("{" + j.joined(separator: ",") + "}").utf8))
+    }
+
+    func store(_ d: Doc, profiles: [Profile] = [Profile(id: "a", name: "Дім", q: "3.1")], lead: Int = 30, quiet: Quiet = Quiet()) -> Store {
+        let s = Store()
+        s.S.data = d
+        s.S.profiles = profiles
+        s.S.active = profiles.first?.id
+        s.setup = true
+        s.S.notif.on = true
+        s.S.notif.lead = lead
+        s.S.notif.quiet = quiet
+        return s
+    }
+
+    // MARK: графік
+
+    func testStateAndNextChange() {
+        let map = Sched.dayMap(doc([d1: ["3.1": [[600, 840]]]]), "3.1")
+        XCTAssertEqual(Sched.valAt(map, K.at(d1, 540)), 0, "о 9:00 світло є")
+        XCTAssertEqual(Sched.valAt(map, K.at(d1, 700)), 1, "об 11:40 світла немає")
+        let n = Sched.nextChange(map, K.at(d1, 540))
+        XCTAssertEqual(n?.t, K.at(d1, 600)); XCTAssertEqual(n?.v, 1)
+        let n2 = Sched.nextChange(map, K.at(d1, 700))
+        XCTAssertEqual(n2?.t, K.at(d1, 840)); XCTAssertEqual(n2?.v, 0)
+    }
+
+    func testNoScheduleIsUnknown() {
+        XCTAssertEqual(Sched.valAt([:], Date()), -1)
+        XCTAssertNil(Sched.nextChange([:], Date()))
+    }
+
+    /// 22:00–24:00 і 00:00–02:00 наступного дня — одне відключення: о 23:00 наступна зміна о 02:00, а не опівночі
+    func testOutageAcrossMidnight() {
+        let map = Sched.dayMap(doc([d1: ["3.1": [[1320, 1440]]], d2: ["3.1": [[0, 120]]]]), "3.1")
+        let n = Sched.nextChange(map, K.at(d1, 1380))
+        XCTAssertEqual(n?.t, K.at(d2, 120)); XCTAssertEqual(n?.v, 0)
+    }
+
+    func testPeriods() {
+        let p = Sched.periods(DayM(off: [[600, 750], [0, 180]], was: [], shifted: false))
+        XCTAssertEqual(p, [[0, 180, 1], [180, 600, 0], [600, 750, 1], [750, 1440, 0]])
+    }
+
+    func testBarTip() {
+        let m = DayM(off: [[600, 840]], was: [], shifted: false)
+        XCTAssertEqual(BarScrub.tip(m, 720), "12:00 · світла немає до 14:00")
+        XCTAssertEqual(BarScrub.tip(m, 900), "15:00 · світло є до 24:00")
+    }
+
+    // MARK: сповіщення
+
+    func leads(_ s: Store) -> [UNNotificationRequest] { Notifier.shared.buildLead(s).filter { $0.identifier.hasPrefix("lead-") } }
+    func fire(_ r: UNNotificationRequest) -> Date? { (r.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() }
+
+    func testLeadBeforeOutage() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        let L = leads(s)
+        XCTAssertEqual(L.count, 1)
+        XCTAssertTrue(L[0].content.title.contains("10:00"), L[0].content.title)
+        XCTAssertEqual(fire(L[0])!.timeIntervalSince1970, K.at(d1, 570).timeIntervalSince1970, accuracy: 5, "за 30 хв, о 9:30")
+    }
+
+    /// попередження потрапляє в тишу (23:00–07:00) — переноситься на кінець тиші, якщо ще встигає до відключення
+    func testLeadMovedOutOfQuiet() {
+        let s = store(doc([d1: ["3.1": [[430, 600]]]]), quiet: Quiet(on: true, from: 1380, to: 420))
+        let L = leads(s)
+        XCTAssertEqual(L.count, 1)
+        XCTAssertEqual(fire(L[0])!.timeIntervalSince1970, K.at(d1, 420).timeIntervalSince1970, accuracy: 5, "о 7:00, коли скінчиться тиша")
+        XCTAssertTrue(L[0].content.body.hasPrefix("Через 10 хв"), L[0].content.body)
+    }
+
+    /// відключення, що продовжує вчорашнє (з 00:00), не попереджається вдруге
+    func testNoSecondLeadAfterMidnight() {
+        let s = store(doc([d1: ["3.1": [[1320, 1440]]], d2: ["3.1": [[0, 120]]]]))
+        let L = leads(s)
+        XCTAssertEqual(L.count, 1, L.map(\.identifier).joined(separator: ", "))
+        XCTAssertTrue(L[0].content.title.contains("22:00"))
+    }
+
+    func testFlipNotifications() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]), lead: 0)
+        let F = Notifier.shared.buildLead(s).filter { $0.identifier.hasPrefix("flip-") }
+        XCTAssertEqual(F.count, 2)
+        XCTAssertTrue(F.contains { $0.content.title.hasSuffix("світло вимкнули") && $0.content.body.contains("14:00") })
+        XCTAssertTrue(F.contains { $0.content.title.hasSuffix("світло дали") })
+    }
+
+    /// iOS тримає не більше 64 запланованих сповіщень — плануємо не більше 60, найближчі першими
+    func testPendingLimit() {
+        var day: [String: [[Int]]] = [:]
+        for q in QS { day[q] = stride(from: 60, to: 1400, by: 90).map { [$0, $0 + 30] } }
+        let profiles = QS.enumerated().map { Profile(id: "p\($0.offset)", name: "", q: $0.element) }
+        let s = store(doc([d1: day, d2: day]), profiles: profiles)
+        let all = Notifier.shared.buildLead(s)
+        XCTAssertLessThanOrEqual(all.count, 60)
+        let times = all.compactMap(fire)
+        XCTAssertEqual(times, times.sorted(), "найближчі мають іти першими")
+    }
+
+    func testNothingWhenOffOrNotSetUp() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        s.S.notif.on = false
+        XCTAssertTrue(Notifier.shared.buildLead(s).isEmpty)
+        s.S.notif.on = true; s.setup = false
+        XCTAssertTrue(Notifier.shared.buildLead(s).isEmpty)
+    }
+
+    // MARK: збереження
+
+    /// якщо UserDefaults порожні (наприклад, до першого розблокування), дані читаються з запасного файлу
+    func testBackupFileRestores() throws {
+        var saved = Saved()
+        saved.profiles = [Profile(id: "x", name: "Батьки", q: "4.2")]
+        let data = try JSONEncoder().encode(saved)
+        let ud = UserDefaults.standard, old = ud.data(forKey: "svitlo.v1"), oldFile = try? Data(contentsOf: Store.backupURL)
+        defer {
+            if let old { ud.set(old, forKey: "svitlo.v1") } else { ud.removeObject(forKey: "svitlo.v1") }
+            if let oldFile { try? oldFile.write(to: Store.backupURL) } else { try? FileManager.default.removeItem(at: Store.backupURL) }
+        }
+        ud.removeObject(forKey: "svitlo.v1")
+        try FileManager.default.createDirectory(at: Store.backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: Store.backupURL)
+        XCTAssertEqual(Store.readSaved()?.profiles.first?.name, "Батьки")
+    }
+}

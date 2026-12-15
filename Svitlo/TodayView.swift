@@ -36,6 +36,7 @@ struct TodayView: View {
             VStack(spacing: 0) {
                 Bar(m: m, size: .big, showNow: store.selDay == 0)
                     .snowCap(10)
+                    .overlay { if let m { BarScrub(m: m, day: d) } }
                 Ticks()
             }
             .padding(.top, 10)
@@ -363,4 +364,67 @@ struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+/// Торкнулися смуги дня — над пальцем видно час і стан: «16:30 · світла немає до 18:00».
+/// Лише дотик (не перетягування): горизонтальний жест на сторінці перемикає графіки.
+struct BarScrub: View {
+    let m: DayM
+    let day: Date
+    @State private var minute: Int? = nil
+    @State private var hideTick = 0
+
+    static func tip(_ m: DayM, _ t: Int) -> String {
+        let p = Sched.periods(m).first(where: { t >= $0[0] && t < $0[1] }) ?? [t, 1440, 0]
+        return fm(t) + " · " + (p[2] == 1 ? "світла немає до " : "світло є до ") + fm(min(p[1], 1440))
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                Color.clear.contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { e in
+                        let x = min(max(0, e.location.x), w)
+                        let t = min(1439, Int((x / max(1, w) * 1440 / 5).rounded()) * 5)
+                        Haptic.tap()
+                        withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
+                        hideTick += 1
+                        let tick = hideTick
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
+                        }
+                    })
+                    .accessibilityElement()
+                    .accessibilityIdentifier("dayBar")
+                    .accessibilityLabel("Смуга дня")
+                    .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці")
+                    .accessibilityAddTraits(.isButton)
+                if let t = minute {
+                    let x = CGFloat(t) / 1440 * w
+                    Rectangle().fill(Color.white).frame(width: 2, height: g.size.height)
+                        .shadow(color: .black.opacity(0.4), radius: 1)
+                        .offset(x: x - 1)
+                        .allowsHitTesting(false)
+                    let txt = BarScrub.tip(m, t)
+                    Text(txt)
+                        .font(AppFont.manrope(14, .bold)).foregroundColor(Theme.ink)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Theme.card, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.mute.opacity(0.3), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                        .alignmentGuide(.leading) { d in
+                            // центр над пальцем, але не за краями смуги
+                            -(min(max(x - d.width / 2, 0), max(0, w - d.width)))
+                        }
+                        .frame(width: w, alignment: .leading)
+                        .offset(y: -44)
+                        .accessibilityIdentifier("barTip")
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
 }
