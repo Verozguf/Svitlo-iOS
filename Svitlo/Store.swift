@@ -28,10 +28,30 @@ final class Store: ObservableObject {
 
     private let K_SAVE = "svitlo.v1"
 
+    /// Після перезавантаження iOS може запустити програму у фоні ще до першого розблокування.
+    /// Тоді налаштування недоступні для читання, і порожній стан не можна зберігати поверх справжнього.
+    private var locked = false
+    private var unlockObs: NSObjectProtocol? = nil
+
+    /// Запасна копія у файлі без шифрування до розблокування (графіки й налаштування — не секрет).
+    nonisolated static var backupURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("svitlo-state.json")
+    }
+
+    nonisolated static func readSaved() -> Saved? {
+        if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
+           let r = try? JSONDecoder().decode(Saved.self, from: d), !r.profiles.isEmpty { return r }
+        if let d = try? Data(contentsOf: backupURL),
+           let r = try? JSONDecoder().decode(Saved.self, from: d) { return r }
+        return nil
+    }
+
     init() {
         var s = Saved()
-        if let d = UserDefaults.standard.data(forKey: "svitlo.v1"),
-           let r = try? JSONDecoder().decode(Saved.self, from: d) { s = r }
+        let found = Store.readSaved()
+        if let r = found { s = r }
+        if found == nil && !UIApplication.shared.isProtectedDataAvailable { locked = true }
         // для знімків екрана в CI: simctl launch … -svitloSeed <base64 JSON>
         if let seed = UserDefaults.standard.string(forKey: "svitloSeed"),
            let sd = Data(base64Encoded: seed),
@@ -45,12 +65,38 @@ final class Store: ObservableObject {
         if !su { ob = "first" }
         // для знімків екрана в CI: simctl launch … -view log
         if let v = UserDefaults.standard.string(forKey: "view"), ["today", "profs", "notif"].contains(v) { view = v }
+        if locked {
+            unlockObs = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                                               object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reloadAfterUnlock() }
+            }
+        }
+    }
+
+    /// Телефон розблоковано: читаємо справжні дані, які до цього були недоступні.
+    private func reloadAfterUnlock() {
+        guard locked else { return }
+        locked = false
+        if let o = unlockObs { NotificationCenter.default.removeObserver(o); unlockObs = nil }
+        guard var r = Store.readSaved() else { return }
+        r.profiles = r.profiles.filter { QS.contains($0.q) }
+        guard !r.profiles.isEmpty else { return }
+        if !r.profiles.contains(where: { $0.id == r.active }) { r.active = r.profiles.first?.id }
+        S = r; setup = true; ob = nil
+        Notifier.shared.reschedule(self)
+        Live.sync(self)
     }
 
     func save() {
+        if locked { return }   // справжні дані ще не прочитано — не затираємо їх порожніми
         var x = S
         if !setup { x.profiles = []; x.active = nil }
-        if let d = try? JSONEncoder().encode(x) { UserDefaults.standard.set(d, forKey: K_SAVE) }
+        if let d = try? JSONEncoder().encode(x) {
+            UserDefaults.standard.set(d, forKey: K_SAVE)
+            let u = Store.backupURL
+            try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: u, options: [.atomic, .noFileProtection])
+        }
         AppLinks.updateShortcuts(self)
     }
 
@@ -107,7 +153,7 @@ final class Store: ObservableObject {
     // MARK: завантаження
 
     func load(background: Bool = false) async {
-        if loading { return }
+        if loading || locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
         loading = true
         defer { loading = false }
         do {
