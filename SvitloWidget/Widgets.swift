@@ -141,12 +141,17 @@ struct SvitloLive: Widget {
                         ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                             .tint(tint)
                     }
+                    if s.winter == true { LiveGarland(lit: s.v != 1).frame(height: 16) }
                 }
                 .padding(.horizontal, 4)
+                .background { if s.winter == true { SnowLayer(seed: 5).opacity(0.7) } }
             }
         } compactLeading: {
-            Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
-                .foregroundColor(tint)
+            HStack(spacing: 2) {
+                Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
+                    .foregroundColor(tint)
+                if s.winter == true { Text("❄︎").font(.system(size: 11)).foregroundColor(.white.opacity(0.8)) }
+            }
         } compactTrailing: {
             if let u = s.until {
                 Text(timerInterval: Date()...max(u, Date()), countsDown: true)
@@ -285,5 +290,40 @@ struct LockView: View {
         }
         .foregroundColor(Theme.heroInk(s.v))
         .padding(16)
+        .padding(.top, s.winter == true ? 6 : 0)
+        .background { if s.winter == true { SnowLayer(seed: 11) } }
+        .overlay(alignment: .top) {
+            if s.winter == true { LiveGarland(lit: s.v != 1).frame(height: 18).padding(.horizontal, 6) }
+        }
+    }
+}
+
+/// Нерухома гірлянда для відліку (Live Activity не вміє анімацій): дріт провисає, лампочки світяться,
+/// коли світло є; без світла — тьмяніші (як від павербанка в програмі).
+struct LiveGarland: View {
+    let lit: Bool
+    private let C: [Color] = [Color(hex: 0xff5a5a), Color(hex: 0xffd23f), Color(hex: 0x45e08f), Color(hex: 0x5aa8ff), Color(hex: 0xff8ad8)]
+    var body: some View {
+        Canvas { g, size in
+            let n = max(6, Int(size.width / 26)), step = size.width / CGFloat(n)
+            var wire = Path()
+            wire.move(to: CGPoint(x: 0, y: 2))
+            for i in 0..<n {
+                let xa = CGFloat(i) * step
+                wire.addQuadCurve(to: CGPoint(x: xa + step, y: 2), control: CGPoint(x: xa + step / 2, y: 12))
+            }
+            g.stroke(wire, with: .color(.black.opacity(0.45)), lineWidth: 1.2)
+            for i in 0..<n {
+                let x = CGFloat(i) * step + step / 2, y: CGFloat = 7
+                let c = C[i % C.count]
+                if lit {
+                    g.fill(Path(ellipseIn: CGRect(x: x - 7, y: y - 3, width: 14, height: 14)), with: .color(c.opacity(0.35)))
+                }
+                g.fill(Path(CGRect(x: x - 1.8, y: y - 1, width: 3.6, height: 3)), with: .color(.gray))
+                g.fill(Path(ellipseIn: CGRect(x: x - 3.2, y: y + 1.5, width: 6.4, height: 8.5)), with: .color(c.opacity(lit ? 1 : 0.45)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

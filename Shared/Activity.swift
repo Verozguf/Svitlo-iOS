@@ -10,6 +10,7 @@ struct SvitloAttributes: ActivityAttributes {
         var until: Date?        // коли зміниться
         var nextV: Int          // яким буде стан після зміни
         var nextText: String    // «Відключення о 16:00»
+        var winter: Bool? = nil // зимове оформлення (грудень–лютий, якщо не вимкнено в налаштуваннях)
     }
     var name: String
     var q: String
