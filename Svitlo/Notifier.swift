@@ -62,13 +62,13 @@ final class Notifier {
         UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.timeIntervalSinceNow), repeats: false)
     }
 
-    private func inQuiet(_ q: Quiet, _ m: Int) -> Bool {
+    func inQuiet(_ q: Quiet, _ m: Int) -> Bool {
         guard q.on, q.from != q.to else { return false }
         return q.from < q.to ? (m >= q.from && m < q.to) : (m >= q.from || m < q.to)
     }
 
     /// найближчий кінець тиші після t
-    private func quietEnd(_ q: Quiet, after t: Date) -> Date {
+    func quietEnd(_ q: Quiet, after t: Date) -> Date {
         var d = K.at(K.key(t), q.to)
         if d <= t { d = K.addDays(d, 1) }
         return d
@@ -131,13 +131,13 @@ final class Notifier {
 
     /// iOS тримає не більше 64 запланованих сповіщень і решту мовчки відкидає.
     /// Лишаємо 60 найближчих (ще 2 місця — нагадування про підпис).
-    private func buildLead(_ store: Store) -> [UNNotificationRequest] {
+    func buildLead(_ store: Store) -> [UNNotificationRequest] {
         let all = buildLeadAll(store)
         func at(_ r: UNNotificationRequest) -> Date { (r.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() ?? .distantFuture }
         return Array(all.sorted { at($0) < at($1) }.prefix(60))
     }
 
-    private func buildLeadAll(_ store: Store) -> [UNNotificationRequest] {
+    func buildLeadAll(_ store: Store) -> [UNNotificationRequest] {
         let N = store.S.notif
         var out: [UNNotificationRequest] = []
         guard store.setup, N.on else { return out }
@@ -176,7 +176,7 @@ final class Notifier {
     }
 
     /// Сповіщення в момент зміни: «світло вимкнули — дадуть о 20:00», «світло дали — наступне відключення о 22:00»
-    private func buildFlips(_ store: Store) -> [UNNotificationRequest] {
+    func buildFlips(_ store: Store) -> [UNNotificationRequest] {
         let N = store.S.notif
         guard N.flip else { return [] }
         var out: [UNNotificationRequest] = []

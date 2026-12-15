@@ -54,4 +54,17 @@ final class SwipeTests: XCTestCase {
         b.tap()
         XCTAssertTrue(app.staticTexts["Населений пункт"].firstMatch.waitForExistence(timeout: 8), "Пошук адреси не відкрився")
     }
+
+    /// Торкання смуги дня показує час і стан над пальцем
+    func testBarTapShowsTip() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        let bar = app.descendants(matching: .any)["dayBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "Смуги дня немає")
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let tip = app.staticTexts["barTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5), "Після торкання смуги не з'явилася підказка")
+        XCTAssertTrue(tip.label.hasPrefix("12:00"), "Посередині смуги має бути 12:00 (зараз: «\(tip.label)»)")
+        XCTAssertTrue(tip.label.contains("світл"), "У підказці немає стану (зараз: «\(tip.label)»)")
+    }
 }
