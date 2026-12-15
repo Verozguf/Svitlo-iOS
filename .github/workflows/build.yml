@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -25,6 +26,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: XcodeGen
         run: brew install xcodegen
@@ -33,9 +36,16 @@ jobs:
         run: xcodegen generate
 
       - name: Автоперевірка в симуляторі (свайпи, вкладки)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];xs=[x for k in d for x in d[k] if 'iOS' in k];m=next((x for x in xs if x['name']=='iPhone 16'),None) or next(x for x in xs if x['name'].startswith('iPhone'));print(m['udid'])")
           echo "Симулятор: $UDID"
+          # Злиття в main: якщо той самий код щойно пройшов перевірку на гілці, не повторюємо (економія хвилин).
+          if [ "$GITHUB_EVENT_NAME" = push ] && P=$(git rev-parse -q --verify HEAD^2) && [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse $P^{tree})" ]; then
+            OK=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$P&status=success" --jq '.total_count' || echo 0)
+            if [ "${OK:-0}" -gt 0 ]; then echo "Цей код уже перевірено на гілці ($P) — пропускаю."; exit 0; fi
+          fi
           if ! xcodebuild test -project Svitlo.xcodeproj -scheme Svitlo -destination "id=$UDID" \
                -resultBundlePath ui.xcresult > test.log 2>&1; then
             grep -E "error|failed|XCTAssert|Test Case .* failed" test.log | head -60
