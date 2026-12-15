@@ -75,8 +75,40 @@ final class Notifier {
 
     private func label(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name + " (" + p.q + ")" }
 
+    /// Нагадати, що підпис програми скоро спливе: за добу і за 3 години.
+    /// Дата відома заздалегідь, тож iOS покаже їх сама, навіть коли програма закрита.
+    func scheduleSign(_ store: Store) {
+        guard let exp = Signing.expires else { return }
+        let N = store.S.notif
+        Task {
+            let st = await c.notificationSettings().authorizationStatus
+            guard st == .authorized || st == .provisional else { return }
+            let now = Date()
+            var plan: [(String, Date, String)] = []
+            var day = exp.addingTimeInterval(-24 * 3600)
+            if inQuiet(N.quiet, K.minute(day)) { day = quietEnd(N.quiet, after: day) }
+            plan.append(("sign-1d", day, "Підпис програми спливає " + (K.dayDiff(exp, day) > 0 ? "завтра" : "сьогодні") + " о " + K.tm(exp)
+                         + ". Перевстановіть «Світло» через Sideloadly, щоб вона й далі відкривалася. Дані збережуться."))
+            let late = exp.addingTimeInterval(-3 * 3600)
+            if !inQuiet(N.quiet, K.minute(late)) {
+                plan.append(("sign-3h", late, "Через 3 години програма перестане відкриватися: підпис спливає о " + K.tm(exp) + ". Перевстановіть її через Sideloadly."))
+            }
+            var drop: [String] = ["sign-1d", "sign-3h"]
+            for (id, t, body) in plan where t > now && t < exp {
+                let n = UNMutableNotificationContent()
+                n.title = "Час оновити підпис «Світла»"
+                n.body = body
+                n.sound = .default
+                try? await c.add(UNNotificationRequest(identifier: id, content: n, trigger: Notifier.trigger(t)))
+                drop.removeAll { $0 == id }
+            }
+            if !drop.isEmpty { c.removePendingNotificationRequests(withIdentifiers: drop) }
+        }
+    }
+
     /// Перепланувати попередження перед відключеннями (сьогодні й завтра).
     func reschedule(_ store: Store) {
+        scheduleSign(store)
         let N = store.S.notif
         let reqs = buildLead(store)
         Task {

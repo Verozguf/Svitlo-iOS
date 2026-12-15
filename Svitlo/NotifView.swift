@@ -129,6 +129,25 @@ struct NotifView: View {
                     }))
             }
 
+            if let exp = Signing.expires {
+                let left = Signing.left()
+                let soon = exp.timeIntervalSinceNow < 24 * 3600
+                H3(t: "Підпис програми")
+                Card {
+                    Text(left.map { "Дійсний ще " + $0 } ?? "Підпис сплив")
+                        .font(AppFont.unbounded(18, .bold))
+                        .foregroundColor(soon ? Theme.red : Theme.ink)
+                    Text("До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
+                         + (soon ? "Перевстановіть програму через Sideloadly — дані збережуться."
+                                 : "За добу до кінця прийде нагадування перевстановити програму через Sideloadly."))
+                        .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("signCard")
+            }
+
             Mute(t: appVersion, size: 13)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 28).padding(.bottom, 8)

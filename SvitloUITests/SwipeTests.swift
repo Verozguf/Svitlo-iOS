@@ -41,4 +41,17 @@ final class SwipeTests: XCTestCase {
         app.buttons["Налаштування"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Сповіщення"].firstMatch.waitForExistence(timeout: 8), "Не відкрились «Налаштування»")
     }
+
+    /// «Мої графіки» → «Перевірити адресу» відкриває пошук
+    func testAddressCheckOpens() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        app.buttons["Мої графіки"].firstMatch.tap()
+        let b = app.buttons["Перевірити адресу"].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 8), "Немає кнопки «Перевірити адресу»")
+        var i = 0
+        while !b.isHittable && i < 8 { app.swipeUp(); i += 1 }
+        b.tap()
+        XCTAssertTrue(app.staticTexts["Населений пункт"].firstMatch.waitForExistence(timeout: 8), "Пошук адреси не відкрився")
+    }
 }

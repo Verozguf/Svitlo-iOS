@@ -86,6 +86,42 @@ struct NextQueue: AppIntent {
     }
 }
 
+/// Кнопка «↻» на віджеті: підтягнути свіжий графік, не відкриваючи програму.
+/// Після будь-якої дії з віджета iOS сама перебудовує його (timeline → loadDoc).
+@available(iOS 17.0, *)
+struct RefreshWidget: AppIntent {
+    static var title: LocalizedStringResource = "Оновити графік"
+    static var isDiscoverable: Bool = false
+    init() {}
+    func perform() async throws -> some IntentResult {
+        // той самий кеш, що й у loadDoc() віджета (цей файл збирається і в програму, тож без loadDoc)
+        if let d = try? await Sched.fetch(), let data = try? JSONEncoder().encode(d) {
+            UserDefaults.standard.set(data, forKey: "widget.doc")
+        }
+        return .result()
+    }
+}
+
+/// «↻ 12:43» — коли віджет востаннє оновлювався; натискання оновлює
+@available(iOS 17.0, *)
+struct RefreshChip: View {
+    let at: Date
+    let color: Color
+    var body: some View {
+        Button(intent: RefreshWidget()) {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .heavy))
+                Text(K.tm(at)).font(.system(size: 10, weight: .semibold)).monospacedDigit()
+            }
+            .foregroundColor(color)
+            .padding(.horizontal, 6).frame(height: 20)
+            .background(Capsule().fill(color.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Оновити графік")
+    }
+}
+
 func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool) -> Timeline<Entry> {
     let (sel, key) = widgetSel(qs)
     let now = Date()
@@ -170,6 +206,21 @@ struct WidgetRoot: View {
                 }
                 .padding(.horizontal, P).padding(.top, P).padding(.bottom, many ? P : P - 2)
                 .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                .overlay(alignment: .bottomTrailing) {
+                    // малий віджет: «↻» над смугою дня
+                    if fam == .systemSmall {
+                        Button(intent: RefreshWidget()) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundColor(pal.ink)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(pal.ink.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 8).padding(.bottom, 36)
+                        .accessibilityLabel("Оновити графік")
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     // кілька графіків, а показано один (малий віджет) — кнопка «наступний»
                     if !many && e.items.count > 1 && !e.key.isEmpty {
@@ -230,7 +281,11 @@ struct SingleView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1).padding(.trailing, small ? 26 : 0)
+                    HStack(spacing: 6) {
+                        Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1)
+                        if !small, #available(iOS 17.0, *) { RefreshChip(at: s.at, color: th.sub) }
+                    }
+                    .padding(.trailing, small ? 26 : 0)
                     Text(s.label).font(.system(size: small ? 21 : large ? 30 : 24, weight: .heavy)).foregroundColor(th.ink)
                         .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 2)
                         .widgetAccentable()
@@ -327,6 +382,9 @@ struct MultiView: View {
             VStack(spacing: 8) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileView(s: s, row: true, w: w) }
                 WTicks(color: Pal.neutral.sub, w: w - 20).padding(.horizontal, 10).padding(.top, -4)
+                if let s0 = items.first {
+                    if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.at, color: Pal.neutral.sub) } }
+                }
             }
         } else {
             HStack(spacing: 8) {
