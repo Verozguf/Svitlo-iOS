@@ -11,7 +11,6 @@ struct TodayView: View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             content(ctx.date)
         }
-        .modifier(ProfileSwipe())
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])
         }
@@ -224,7 +223,7 @@ struct DispView: View {
     var body: some View {
         let dk = K.key(d)
         let X = store.S.data?.disputed
-        if let hq = (X?.date == dk ? X?.queues?[p.q] : nil) {
+        if let hq = (X?.date == dk ? X?.queues?[p.q] : nil), !DispView.same(hq, store.dayMap(p.q)[dk]?.off ?? []) {
             let w = dk == K.key(Date()) ? "сьогодні" : "завтра"
             let iv = hq.isEmpty ? "відключень немає" : hq.map { fm($0.first ?? 0) + "–" + fm($0.last ?? 0) }.joined(separator: ", ")
             box(ok: false, title: "Графік може бути неточним",
@@ -235,6 +234,30 @@ struct DispView: View {
                 text: ai ? "Основне джерело показувало для черги \(p.q) інші години. ШІ прочитав дописи обленерго і підтвердив години з сайту — їх програма і показує."
                          : "Основне джерело пропустило частину годин для черги \(p.q), тому програма показує години з сайту обленерго.")
         }
+    }
+
+    /// Чи збігаються години сайту обленерго з тими, що програма вже показує.
+    /// Якщо так — розбіжності немає (сервер міг лишити стару позначку), і попередження не потрібне.
+    static func same(_ a: [[Int]], _ b: [[Int]]) -> Bool {
+        func norm(_ x: [[Int]]) -> [[Int]] {
+            var rs: [[Int]] = []
+            for v in x where v.count >= 2 {
+                let a: Int = max(0, v[0])
+                let b: Int = min(1440, v[v.count - 1])
+                if b > a { rs.append([a, b]) }
+            }
+            rs.sort { (p: [Int], q: [Int]) -> Bool in p[0] < q[0] }
+            var out: [[Int]] = []
+            for r in rs {
+                if let l = out.last, r[0] <= l[1] {
+                    out[out.count - 1][1] = max(l[1], r[1])
+                } else {
+                    out.append(r)
+                }
+            }
+            return out
+        }
+        return norm(a) == norm(b)
     }
 
     private func box(ok: Bool, title: String, text: String) -> some View {

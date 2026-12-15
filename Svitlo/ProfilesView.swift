@@ -4,7 +4,10 @@ import UIKit
 // Вкладка «Мої графіки» (section#v-profs)
 struct ProfilesView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.colorScheme) private var scheme
     @State private var enter = 0
+    @State private var finder: AddrFinder? = nil       // швидка перевірка адреси
+    @State private var found: (q: String, label: String)? = nil
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
@@ -20,6 +23,39 @@ struct ProfilesView: View {
                         .padding(.bottom, 12)
                 }
                 BigButton(kind: .primary, action: { store.addProfile() }) { Text("Додати графік") }
+
+                // Швидка перевірка: графік будь-якої адреси без додавання в «Мої графіки»
+                H3(t: "Перевірити адресу")
+                if let f = finder {
+                    AddrView(af: f, dark: scheme == .dark, check: true,
+                             close: { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { finder = nil; found = nil } }) { q, label in
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { found = (q, label) }
+                    }
+                    if let fd = found {
+                        let st = store.statusLine(fd.q, now)
+                        Card {
+                            Text(fd.label).font(AppFont.manrope(15, .bold)).foregroundColor(Theme.mute)
+                            Text("Черга \(fd.q) · " + st.txt).font(AppFont.unbounded(17, .bold))
+                                .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                            Bar(m: store.dayMap(fd.q)[tk], size: .sm, showNow: true).padding(.top, 10)
+                            Ticks()
+                            BigButton(kind: .plain, action: {
+                                store.addShared(name: fd.label, q: fd.q)
+                                finder = nil; found = nil
+                            }) { Text("Додати в мої графіки") }
+                            .padding(.top, 12)
+                        }
+                        .padding(.bottom, 12)
+                        .accessibilityIdentifier("checkResult")
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                    }
+                } else {
+                    Mute(t: "Дізнайтеся графік роботи, друзів чи будь-якої іншої адреси, не додаючи її у свої графіки.")
+                        .padding(.bottom, 12)
+                    BigButton(kind: .plain, action: {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { finder = AddrFinder(); found = nil }
+                    }) { Text("Перевірити адресу") }
+                }
 
                 H3(t: "Усі черги сьогодні")
                 VStack(spacing: 0) {

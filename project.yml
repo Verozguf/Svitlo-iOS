@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.3.1"
+    MARKETING_VERSION: "1.0.3.7"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Svitlo:
@@ -21,7 +21,9 @@ targets:
       - path: SvitloWidget/WidgetViews.swift
     dependencies:
       - target: SvitloWidget
-    scheme: {}
+    scheme:
+      testTargets:
+        - SvitloUITests
     info:
       path: Svitlo/Info.plist
       properties:
@@ -69,3 +71,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
+  SvitloUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - SvitloUITests
+    dependencies:
+      - target: Svitlo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.svitlo.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Svitlo
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic

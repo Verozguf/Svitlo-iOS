@@ -41,6 +41,7 @@ struct Hero: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(store.pname(p)) · черга \(p.q)")
                         .font(AppFont.manrope(15, .bold)).opacity(0.85)
+                        .accessibilityIdentifier("heroName")   // для автоперевірки свайпу
                     Text(store.S.data != nil || store.loadErr != nil ? label(v) : "Завантаження…")
                         .font(AppFont.unbounded(min(54, max(34, width * 0.095))))
                         .lineSpacing(-4)
@@ -71,7 +72,6 @@ struct Hero: View {
             }
             .opacity(swapOn ? 1 : 0)
             .offset(x: swapOn ? 0 : store.swapDir)
-            .modifier(ProfileSwipe())   // не на весь блок: пігулки графіків угорі гортаються вбік самі
 
             VStack(spacing: 0) {
                 HStack {

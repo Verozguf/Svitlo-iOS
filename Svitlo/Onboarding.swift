@@ -272,6 +272,7 @@ final class AddrFinder: ObservableObject {
 struct AddrView: View {
     @ObservedObject var af: AddrFinder
     let dark: Bool
+    var check = false              // швидка перевірка адреси: без «вибрано нижче»
     let close: () -> Void
     let found: (String, String) -> Void
 
@@ -388,11 +389,11 @@ struct AddrView: View {
     private func result(_ r: [String]) -> some View {
         Group {
             if r.count == 1 {
-                (Text("Ваша черга: ") + Text(r[0]).font(AppFont.unbounded(22, .extraBold)) + Text(" — вибрано нижче"))
+                (Text(check ? "Черга: " : "Ваша черга: ") + Text(r[0]).font(AppFont.unbounded(22, .extraBold)) + Text(check ? "" : " — вибрано нижче"))
             } else if !r.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Будинок має кілька черг: ") + Text(r.joined(separator: ", ")).font(AppFont.unbounded(22, .extraBold))
-                    Text("Уточніть свою в рахунку за світло; першу вибрано нижче.").font(AppFont.manrope(16, .medium))
+                    Text(check ? "Нижче показано першу з них." : "Уточніть свою в рахунку за світло; першу вибрано нижче.").font(AppFont.manrope(16, .medium))
                 }
             } else {
                 Text("Для цієї адреси черги немає — схоже, її не відключають за графіком.")

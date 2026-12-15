@@ -6,6 +6,8 @@ import UIKit
 struct PullObserver: UIViewRepresentable {
     let onPull: (CGFloat) -> Void
     let onRelease: (CGFloat) -> Void
+    /// свайп убік по сторінці: +1 — вліво (наступний графік), -1 — вправо
+    var onSwipe: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coord { Coord() }
 
@@ -20,13 +22,15 @@ struct PullObserver: UIViewRepresentable {
     func updateUIView(_ v: UIView, context: Context) {
         context.coordinator.onPull = onPull
         context.coordinator.onRelease = onRelease
+        context.coordinator.onSwipe = onSwipe
         if context.coordinator.sv == nil { DispatchQueue.main.async { context.coordinator.attach(from: v) } }
     }
 
-    final class Coord: NSObject {
+    final class Coord: NSObject, UIGestureRecognizerDelegate {
         weak var sv: UIScrollView?
         var onPull: (CGFloat) -> Void = { _ in }
         var onRelease: (CGFloat) -> Void = { _ in }
+        var onSwipe: (Int) -> Void = { _ in }
         private var obs: NSKeyValueObservation?
 
         func attach(from v: UIView) {
@@ -42,6 +46,31 @@ struct PullObserver: UIViewRepresentable {
                 self.onPull(pull)
             }
             s.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
+            // Свайпи — справжні UIKit-розпізнавачі на самій сторінці: жест SwiftUI всередині
+            // ScrollView прокрутка скасовує, і він не спрацьовує.
+            for d in [UISwipeGestureRecognizer.Direction.left, .right] {
+                let g = UISwipeGestureRecognizer(target: self, action: #selector(swipe(_:)))
+                g.direction = d
+                g.cancelsTouchesInView = false
+                g.delegate = self
+                s.addGestureRecognizer(g)
+            }
+        }
+
+        @objc private func swipe(_ g: UISwipeGestureRecognizer) {
+            onSwipe(g.direction == .left ? 1 : -1)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+
+        /// не реагувати, коли гортають вбудовану горизонтальну стрічку (пігулки графіків)
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
+            var v = t.view
+            while let x = v, x !== sv {
+                if let inner = x as? UIScrollView, inner.contentSize.width > inner.bounds.width + 1 { return false }
+                v = x.superview
+            }
+            return true
         }
 
         @objc private func pan(_ g: UIPanGestureRecognizer) {

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +31,18 @@ jobs:
 
       - name: Проєкт Xcode
         run: xcodegen generate
+
+      - name: Автоперевірка в симуляторі (свайпи, вкладки)
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];xs=[x for k in d for x in d[k] if 'iOS' in k];m=next((x for x in xs if x['name']=='iPhone 16'),None) or next(x for x in xs if x['name'].startswith('iPhone'));print(m['udid'])")
+          echo "Симулятор: $UDID"
+          if ! xcodebuild test -project Svitlo.xcodeproj -scheme Svitlo -destination "id=$UDID" \
+               -resultBundlePath ui.xcresult > test.log 2>&1; then
+            grep -E "error|failed|XCTAssert|Test Case .* failed" test.log | head -60
+            tail -40 test.log
+            exit 1
+          fi
+          grep -E "Test Case .*(passed|failed)|Executed" test.log | tail -10
 
       - name: Збірка
         run: |
