@@ -67,13 +67,15 @@ enum Sched {
     static func fetch() async throws -> Doc {
         if let d = try? await get(SITE + "/api/schedule"), d.today != nil { return d }
         let d = try await get(dataURL + "?t=\(Int(Date().timeIntervalSince1970 / 60))")
-        guard d.today != nil else { throw URLError(.cannotParseResponse) }
+        // запасне джерело може віддати старий знімок (так уже було 9 грудня) — беремо лише свіжий
+        let now = Date(), ok = [K.key(now), K.key(K.addDays(now, -1))]
+        guard let td = d.today?.date, ok.contains(td) else { throw URLError(.cannotParseResponse) }
         return d
     }
 
     private static func get(_ s: String) async throws -> Doc {
         guard let url = URL(string: s) else { throw URLError(.badURL) }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (d, r) = try await URLSession.shared.data(for: req)
         guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
