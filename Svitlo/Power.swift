@@ -2,7 +2,8 @@ import SwiftUI
 import UserNotifications
 
 // Датчик світла вдома: розетка Tapo P110, яку перевіряє сервер (Verozguf/Svitlo, src/tapo.js).
-// Програма лише читає відкритий /api/power. Показ угорі вмикається в «Налаштуваннях» (UserDefaults powerShow),
+// Програма читає /api/power лише з кодом доступу (UserDefaults powerKey = секрет POWER_KEY на сервері):
+// без коду сервер не каже навіть, що розетка є. Показ угорі вмикається в «Налаштуваннях» (UserDefaults powerShow),
 // сповіщення — NotifS.pw; приходять, коли iOS дає програмі оновитися у фоні (миттєві — на сайті з web push).
 
 struct Power: Codable, Equatable {
@@ -35,29 +36,37 @@ func powerWhen(_ d: Date, now: Date = Date()) -> String {
 }
 
 extension Store {
-    func loadPower(background: Bool) async {
-        guard let url = URL(string: SITE + "/api/power") else { return }
+    /// повертає false, якщо код не підійшов
+    @discardableResult
+    func loadPower(background: Bool) async -> Bool {
+        let key = UserDefaults.standard.string(forKey: "powerKey") ?? ""
+        guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { power = nil; return false }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = 15
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
-              (res as? HTTPURLResponse)?.statusCode == 200,
-              let p = try? JSONDecoder().decode(Power.self, from: data) else { return }
+        // код може бути кирилицею, а заголовок — лише латиниця: кодуємо, як і сайт (encodeURIComponent)
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
+        guard let r = try? await URLSession.shared.data(for: req),
+              (r.1 as? HTTPURLResponse)?.statusCode == 200,
+              let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return power != nil }
         power = p.configured ? p : nil
-        guard p.configured, let on = p.on, p.pending != true, let since = p.since else { return }
+        if !p.configured { return false }
+        guard let on = p.on, p.pending != true, let since = p.since else { return true }
         // сповіщення лише про нову зміну; першу відому зміну просто запам'ятовуємо
         let ud = UserDefaults.standard
         let last = ud.double(forKey: "powerSince")
         ud.set(since, forKey: "powerSince")
-        guard background, last > 0, since > last, S.notif.on, S.notif.pw else { return }
+        guard background, last > 0, since > last, S.notif.on, S.notif.pw else { return true }
         let n = UNMutableNotificationContent()
         let at = Date(timeIntervalSince1970: since / 1000)
         n.title = on ? "Вдома дали світло" : "Вдома зникло світло"
         n.body = on ? "О \(K.tm(at))." : "Розетка Tapo не на зв’язку з \(K.tm(at))."
         n.sound = Notifier.switchSound
         // у тишу не тривожимо: стан видно в програмі
-        if Notifier.shared.inQuiet(S.notif.quiet, K.minute(Date())) { return }
+        if Notifier.shared.inQuiet(S.notif.quiet, K.minute(Date())) { return true }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "power", content: n, trigger: nil))
+        return true
     }
 }
 
@@ -96,15 +105,44 @@ struct PowerPill: View {
     }
 }
 
-/// Розділ у «Налаштуваннях»
+/// Розділ у «Налаштуваннях»: без коду — поле для коду, з кодом — стан і журнал
 struct PowerCard: View {
     @EnvironmentObject var store: Store
     @AppStorage("powerShow") private var show = false
+    @State private var code = ""
+    @State private var bad = false
+    @State private var busy = false
     let canNotify: Bool
 
     var body: some View {
+        H3(t: "Датчик світла вдома")
+        if store.power == nil {
+            Card {
+                Mute(t: "Чи є вдома світло насправді, за розумною розеткою. Видно лише з кодом доступу.")
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    SecureField("Код доступу", text: $code)
+                        .font(AppFont.manrope(16, .medium))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.done).onSubmit(connect)
+                        .padding(.horizontal, 12).frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card2))
+                        .accessibilityIdentifier("powerKey")
+                    Button(action: connect) {
+                        Text("Підключити").font(AppFont.manrope(15, .bold)).foregroundColor(.white)
+                            .padding(.horizontal, 16).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.b))
+                    }
+                    .buttonStyle(.plain).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(.top, 10)
+                if bad {
+                    Text("Код не підходить, або розетку ще не налаштовано на сервері.")
+                        .font(AppFont.manrope(13, .medium)).foregroundColor(Color(hex: 0xe5484d)).padding(.top, 8)
+                }
+            }
+        }
         if let p = store.power {
-            H3(t: "Датчик світла вдома")
             Card {
                 Mute(t: info(p)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
                 SwRow(title: "Показувати вгорі", sub: "Чи є вдома світло насправді, за розеткою Tapo", on: $show)
@@ -119,7 +157,27 @@ struct PowerCard: View {
                             Text(o.1.map { durM(max(1, Int($0.timeIntervalSince(o.0) / 60))) } ?? "триває").foregroundColor(Theme.mute))
                     }
                 }
+                Button {
+                    UserDefaults.standard.removeObject(forKey: "powerKey")
+                    show = false; store.S.notif.pw = false; store.save(); store.power = nil
+                } label: {
+                    Text("Вийти з датчика на цьому iPhone").font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute).underline()
+                }
+                .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.top, 10)
             }
+        }
+    }
+
+    private func connect() {
+        let c = code.trimmingCharacters(in: .whitespaces)
+        guard !c.isEmpty, !busy else { return }
+        busy = true
+        UserDefaults.standard.set(c, forKey: "powerKey")
+        Task {
+            let ok = await store.loadPower(background: false)
+            busy = false
+            if ok { code = ""; bad = false; show = true; store.toast("Датчик підключено") }
+            else { bad = true; UserDefaults.standard.removeObject(forKey: "powerKey") }
         }
     }
 
