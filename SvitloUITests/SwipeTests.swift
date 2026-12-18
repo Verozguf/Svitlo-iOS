@@ -55,6 +55,14 @@ final class SwipeTests: XCTestCase {
         tab.tap()
         XCTAssertTrue(app.staticTexts["Світло вдома"].firstMatch.waitForExistence(timeout: 8), "Вкладка «Вдома» не відкрилась")
         XCTAssertTrue(app.staticTexts["Сьогодні"].firstMatch.waitForExistence(timeout: 5), "Немає дня «Сьогодні»")
+        // торкання смуги «Вдома» показує час (крок 5 хв) і стан
+        let bar = app.descendants(matching: .any)["powerBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "Немає смуги «Вдома»")
+        var n = 0
+        while bar.frame.maxY > app.frame.maxY - 120 && n < 6 { app.swipeUp(); n += 1 }
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '12:00 · '")).firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 4), "Після торкання смуги «Вдома» посередині немає підказки «12:00 · …»")
     }
 
     /// «Мої графіки» → «Перевірити адресу» відкриває пошук
@@ -87,9 +95,8 @@ final class SwipeTests: XCTestCase {
         XCTAssertLessThan(bar.frame.maxY, win.maxY - 100, "Не вдалося докрутити до смуги дня")
         sleep(1)
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let tip = app.staticTexts["barTip"]
-        XCTAssertTrue(tip.waitForExistence(timeout: 5), "Після торкання смуги не з'явилася підказка")
-        XCTAssertTrue(tip.label.hasPrefix("12:00"), "Посередині смуги має бути 12:00 (зараз: «\(tip.label)»)")
-        XCTAssertTrue(tip.label.contains("світл"), "У підказці немає стану (зараз: «\(tip.label)»)")
+        // підказка ховається за кілька секунд: шукаємо одразу текст із потрібним часом
+        let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '12:00' AND label CONTAINS 'світл'")).firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 4), "Після торкання смуги посередині немає підказки «12:00 · світл…»")
     }
 }

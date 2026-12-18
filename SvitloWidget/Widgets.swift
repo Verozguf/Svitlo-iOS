@@ -41,6 +41,7 @@ struct PickQueue: WidgetConfigurationIntent {
     @Parameter(title: "Назва 3", default: "") var name3: String
     @Parameter(title: "Черга 4") var queue4: QueueOpt?
     @Parameter(title: "Назва 4", default: "") var name4: String
+    @Parameter(title: "Код датчика вдома", description: "Той самий код, що в програмі. Тоді віджет покаже, чи є світло вдома насправді.", default: "") var powerKey: String
 
     var list: [(String, String)] {
         var o = [(queue.rawValue, name)]
@@ -61,18 +62,38 @@ func loadDoc() async -> (Doc?, Bool) {
     return (cached, true)
 }
 
+/// Стан датчика вдома (лише з кодом): «Вдома світла немає з 18:20»; nil — коду немає або стан невідомий
+func loadHome(_ key: String) async -> String? {
+    let key = key.trimmingCharacters(in: .whitespaces)
+    guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { return nil }
+    var req = URLRequest(url: url)
+    req.cachePolicy = .reloadIgnoringLocalCacheData
+    req.timeoutInterval = 10
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
+    struct P: Decodable { var configured: Bool?; var on: Bool?; var since: Double? }
+    guard let r = try? await URLSession.shared.data(for: req), (r.1 as? HTTPURLResponse)?.statusCode == 200,
+          let p = try? JSONDecoder().decode(P.self, from: r.0), p.configured == true else { return nil }
+    guard let on = p.on, let since = p.since else { return "Вдома: датчик не на зв’язку" }
+    return homeText(on: on, since: since)
+}
+
 struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> Entry { sample(2) }
     func snapshot(for c: PickQueue, in context: Context) async -> Entry {
         if context.isPreview { return sample(context.family == .systemSmall ? 1 : c.list.count) }
         let (doc, s) = await loadDoc()
+        let home = await loadHome(c.powerKey)
         let (sel, key) = widgetSel(c.list)
-        return Entry(date: Date(), items: c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }, sel: sel, key: key)
+        var items = c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }
+        if !items.isEmpty { items[0].home = home }
+        return Entry(date: Date(), items: items, sel: sel, key: key)
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
         let (doc, s) = await loadDoc()
+        let home = await loadHome(c.powerKey)
         reloadControls()
-        return SvitloTimeline(doc, c.list, s)
+        return SvitloTimeline(doc, c.list, s, home: home)
     }
     func sample(_ n: Int) -> Entry {
         let now = Date(), k = K.minute(now)
@@ -86,7 +107,7 @@ struct Provider: AppIntentTimelineProvider {
     }
 }
 
-func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool) -> Timeline<Entry> { timeline(doc, qs, stale: s) }
+func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: String? = nil) -> Timeline<Entry> { timeline(doc, qs, stale: s, home: home) }
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
@@ -137,6 +158,9 @@ struct SvitloLive: Widget {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(ctx.attributes.name) · черга \(ctx.attributes.q) · \(s.nextText)")
                         .font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                    if let h = s.home {
+                        Text(h).font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                    }
                     if let u = s.until, u > s.since {
                         ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                             .tint(tint)
@@ -278,6 +302,7 @@ struct LockView: View {
                         .font(AppFont.unbounded(30, .medium).monospacedDigit())
                 }
                 Text(s.nextText).font(AppFont.manrope(14, .bold))
+                if let h = s.home { Text(h).font(AppFont.manrope(13, .bold)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.7) }
                 if let u = s.until, u > s.since {
                     ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                         .tint(Theme.heroInk(s.v))

@@ -277,3 +277,11 @@ struct Saved: Codable {
 func uid() -> String {
     "p" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36) + String(Int.random(in: 0..<1_679_616), radix: 36)
 }
+
+
+/// «Вдома світла немає з 18:20» — стан датчика вдома для віджета й Live Activity
+func homeText(on: Bool, since: Double, now: Date = Date()) -> String {
+    let at = Date(timeIntervalSince1970: since / 1000)
+    let day = K.key(at) == K.key(now) ? "" : String(K.key(at).suffix(5).split(separator: "-").reversed().joined(separator: ".")) + " "
+    return (on ? "Вдома світло є з " : "Вдома світла немає з ") + day + K.tm(at)
+}

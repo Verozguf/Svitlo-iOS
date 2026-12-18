@@ -163,6 +163,39 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
     }
 
+    func testQueueSuggest() {
+        let m = PMatch(days: 3, s: ["3.1": 0.1, "3.2": 0.9, "1.1": 0.6])
+        XCTAssertTrue(PowerCalc.suggest(m, cur: "3.1")?.hasPrefix("Схоже, ваш дім у черзі 3.2") == true)
+        XCTAssertNil(PowerCalc.suggest(m, cur: "3.2"))
+        XCTAssertNil(PowerCalc.suggest(PMatch(days: 2, s: m.s), cur: "3.1"))
+    }
+
+    func testPowerLate() {
+        let o = [[600, 720]]
+        XCTAssertNil(PowerCalc.late(o, min: 730, sinceRel: 590))
+        XCTAssertEqual(PowerCalc.late(o, min: 740, sinceRel: 590)?.late, 20)
+        XCTAssertNil(PowerCalc.late(o, min: 800, sinceRel: 590))
+        XCTAssertNil(PowerCalc.late(o, min: 740, sinceRel: 730))
+        XCTAssertEqual(PowerCalc.late([[-120, 30]], min: 50, sinceRel: -100)?.end, 30)
+    }
+
+    func testHomeText() {
+        let now = Date()
+        let t = now.timeIntervalSince1970 * 1000
+        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає з " + K.tm(now))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є з "))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).contains("."), "інший день — з датою")
+    }
+
+    func testPowerTip() {
+        let d = PowerDay(key: "2026-12-18", label: "Сьогодні", off: [[485, 707]], unk: [[1200, 1440]], sched: [[600, 720]], offMin: 222, schedMin: 120)
+        XCTAssertEqual(PowerScrub.tip(d, 600).0, "10:00 · світла не було 08:05–11:47")
+        XCTAssertEqual(PowerScrub.tip(d, 600).1, "за графіком відключення 10:00–12:00")
+        XCTAssertEqual(PowerScrub.tip(d, 300).0, "05:00 · світло було")
+        XCTAssertEqual(PowerScrub.tip(d, 300).1, "за графіком світло")
+        XCTAssertEqual(PowerScrub.tip(d, 1300).0, "21:40 · ще невідомо")
+    }
+
     func testPowerNoteAndDays() {
         let o = [[60, 300], [840, 1140]]
         XCTAssertEqual(PowerCalc.note(o, min: 250, on: true), "На 50 хв раніше за графіком.")
@@ -189,5 +222,11 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(days[1].off, [[480, 600]])
         XCTAssertEqual(days[1].unk, [[0, 480]], "до першого запису — невідомо")
         XCTAssertEqual(days[1].schedMin, 1440 - 1320, "учора за графіком лише з 08:00 до кінця дня: 22:00–24:00")
+        XCTAssertEqual(days[0].events, [PowerEvent(s: 600, e: 720, ongoing: true, note: "не за графіком")])
+        XCTAssertEqual(days[1].events.first?.ongoing, false)
+        XCTAssertEqual(PowerCalc.match([60, 120], [[0, 180]]), "за графіком")
+        XCTAssertEqual(PowerCalc.match([60, 240], [[0, 120]]), "частково за графіком")
+        XCTAssertEqual(PowerCalc.match([300, 320], [[0, 120]]), "не за графіком")
+        XCTAssertEqual(PowerCalc.match([300, 320], nil), "")
     }
 }

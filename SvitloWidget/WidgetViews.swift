@@ -17,6 +17,7 @@ struct QState {
     var at: Date = Date()
     var stale = false
     var none = false           // ні мережі, ні збереженого графіка
+    var home: String? = nil    // датчик удома (перший графік, лише з кодом у налаштуваннях віджета)
 
     static func at(_ doc: Doc?, q: String, name: String, _ t: Date, stale: Bool) -> QState {
         let map = Sched.dayMap(doc, q)
@@ -143,7 +144,7 @@ struct RefreshChip: View {
     }
 }
 
-func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool) -> Timeline<Entry> {
+func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil) -> Timeline<Entry> {
     let (sel, key) = widgetSel(qs)
     let now = Date()
     var points: [Date] = [now]
@@ -153,8 +154,13 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool) -> Timeline<En
     let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
     for i in 1...72 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
-    let entries = ts.map { t in Entry(date: t, items: qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }, sel: sel, key: key) }
-    return Timeline(entries: entries, policy: .after(now.addingTimeInterval(stale ? 10 * 60 : 15 * 60)))
+    let entries = ts.map { t -> Entry in
+        var items = qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }
+        if !items.isEmpty { items[0].home = home }
+        return Entry(date: t, items: items, sel: sel, key: key)
+    }
+    // з датчиком оновлюємося частіше: стан удома приходить лише з мережі
+    return Timeline(entries: entries, policy: .after(now.addingTimeInterval(stale ? 10 * 60 : home != nil ? 10 * 60 : 15 * 60)))
 }
 
 // MARK: - Кольори: світла і темна тема (як pal() на сайті)
@@ -315,6 +321,11 @@ struct SingleView: View {
                             Text(t).font(.system(size: small ? 13 : large ? 16 : 14, weight: .bold)).foregroundColor(th.sub)
                                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 1)
                         }
+                    }
+                    if let h = s.home {
+                        Text(small ? h.replacingOccurrences(of: "Вдома ", with: "Вдома: ") : h)
+                            .font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.sub)
+                            .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7).padding(.top, 3)
                     }
                 }
                 if !small && !large && !s.none {

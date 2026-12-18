@@ -201,6 +201,7 @@ final class Store: ObservableObject {
         Live.sync(self)
         if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
         await loadPower(background: background)
+        Live.sync(self)   // стан удома з датчика — у Live Activity одразу, а не з наступним оновленням
     }
 
     func keepHist() {
