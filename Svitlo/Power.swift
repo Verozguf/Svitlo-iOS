@@ -469,21 +469,16 @@ struct HourLines: View {
 /// Один день: «Вдома» і «Графік» одна під одною, години, список відключень
 struct PowerDayRow: View {
     let d: PowerDay
+    @State private var minute: Int? = nil
     var body: some View {
         Card {
-            HStack(alignment: .firstTextBaseline) {
-                Text(d.label).font(AppFont.manrope(16, .bold))
-                Spacer()
-                Text(d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було весь час")
-                    .font(AppFont.manrope(13, .bold)).foregroundColor(d.offMin > 0 ? Theme.ink : Theme.mute).monospacedDigit()
-            }
-            .padding(.bottom, 10)
+            header.frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading).padding(.bottom, 8)
             VStack(spacing: 6) {
                 lane("Вдома") { PowerStrip(d: d).accessibilityElement().accessibilityLabel(axLabel).accessibilityIdentifier("powerBar")
                     .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці") }
                 lane("Графік") { SchedStrip(off: d.sched).accessibilityHidden(true) }
             }
-            .overlay { PowerScrub(d: d).padding(.leading, 58) }
+            .overlay { PowerScrub(d: d, minute: $minute).padding(.leading, 58) }
             HStack(spacing: 0) {
                 Color.clear.frame(width: 58)
                 Ticks().font(AppFont.manrope(11, .medium))
@@ -496,6 +491,26 @@ struct PowerDayRow: View {
             }
         }
         .padding(.top, 12)
+    }
+    /// Заголовок картки; після торкання смуги — час і стан у цьому місці (не закриває смуги)
+    @ViewBuilder private var header: some View {
+        if let t = minute {
+            let tp = PowerScrub.tip(d, t)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tp.0).font(AppFont.manrope(15, .bold)).monospacedDigit().accessibilityIdentifier("powerTip")
+                if !tp.1.isEmpty { Text(tp.1).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute).monospacedDigit() }
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .transition(.opacity)
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text(d.label).font(AppFont.manrope(16, .bold))
+                Spacer()
+                Text(d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було весь час")
+                    .font(AppFont.manrope(13, .bold)).foregroundColor(d.offMin > 0 ? Theme.ink : Theme.mute).monospacedDigit()
+            }
+            .transition(.opacity)
+        }
     }
     private func lane<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
         HStack(spacing: 8) {
@@ -567,6 +582,7 @@ struct PowerView: View {
             tile(t > 0 ? durM(t) : "0 хв", days.count == 1 ? "вдома без світла сьогодні" : "вдома без світла за \(days.count) дн.")
             tile(durM(s), "мало бути за графіком")
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 12)
     }
     private func tile(_ v: String, _ l: String) -> some View {
@@ -574,7 +590,7 @@ struct PowerView: View {
             Text(v).font(AppFont.manrope(20, .bold)).monospacedDigit()
             Text(l).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
     }
@@ -593,7 +609,7 @@ struct PowerView: View {
 /// Торкання смуг «Вдома»/«Графік»: над пальцем час (крок 5 хв) і стан, як на смузі дня.
 struct PowerScrub: View {
     let d: PowerDay
-    @State private var minute: Int? = nil
+    @Binding var minute: Int?
     @State private var hideTick = 0
 
     static func tip(_ d: PowerDay, _ t: Int) -> (String, String) {
@@ -627,30 +643,12 @@ struct PowerScrub: View {
                     })
                     .accessibilityHidden(true)
                 if let t = minute {
-                    let x = CGFloat(t) / 1440 * w
                     Rectangle().fill(Theme.ink).frame(width: 2, height: g.size.height)
-                        .offset(x: x - 1)
+                        .offset(x: CGFloat(t) / 1440 * w - 1)
                         .allowsHitTesting(false)
-                    let tp = PowerScrub.tip(d, t)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(tp.0).font(AppFont.manrope(13, .bold)).accessibilityIdentifier("powerTip")
-                        if !tp.1.isEmpty { Text(tp.1).font(AppFont.manrope(12, .medium)).opacity(0.8) }
-                    }
-                    .foregroundColor(Theme.ink).monospacedDigit()
-                    .lineLimit(1).fixedSize()
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.mute.opacity(0.3), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                    .alignmentGuide(.leading) { dd in
-                        -(min(max(x - dd.width / 2, -58), max(0, w - dd.width)))
-                    }
-                    .alignmentGuide(.top) { dd in dd.height + 6 }
-                    .frame(width: w, alignment: .leading)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
                 }
             }
         }
+        .clipped()
     }
 }
