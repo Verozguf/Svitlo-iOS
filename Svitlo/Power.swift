@@ -254,7 +254,12 @@ enum PowerCalc {
             }
             let sc = sched(k)
             let lim = nowMs < b ? toM(nowMs) : 1440, st0 = from > a ? toM(from) : 0
-            let sm = sc.map { $0.reduce(0) { $0 + max(0, min($1[1], lim) - max($1[0], st0)) } }
+            var sm: Int? = nil
+            if let sc = sc {
+                var n = 0
+                for o in sc where o.count == 2 { n += max(0, min(o[1], lim) - max(o[0], st0)) }
+                sm = n
+            }
             let dp = K.parts(d)
             let label = i == 0 ? "Сьогодні" : i == 1 ? "Вчора" : "\(K.DN[(dp.weekday ?? 1) - 1]), \(dp.day ?? 0) \(K.MN[(dp.month ?? 1) - 1])"
             out.append(PowerDay(key: k, label: label, off: off, unk: unk, sched: sc, offMin: m, schedMin: sm))
@@ -349,13 +354,18 @@ struct PowerDayRow: View {
             HStack {
                 Text(d.label).font(AppFont.manrope(14, .bold))
                 Spacer()
-                Text(sub).font(AppFont.manrope(12, .semibold)).foregroundColor(Theme.mute).monospacedDigit()
+                Text(sub).font(AppFont.manrope(12, .bold)).foregroundColor(Theme.mute).monospacedDigit()
             }
             PowerStrip(d: d)
-                .accessibilityElement().accessibilityLabel(d.label + ": " + (d.off.isEmpty ? "світло було" : "без світла " + d.off.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")))
+                .accessibilityElement().accessibilityLabel(axLabel)
             SchedStrip(off: d.sched ?? []).accessibilityHidden(true)
         }
         .padding(.top, 16)
+    }
+    private var axLabel: String {
+        if d.off.isEmpty { return d.label + ": світло було" }
+        let parts: [String] = d.off.map { (o: [Int]) -> String in fm(o[0]) + "–" + fm(o[1]) }
+        return d.label + ": без світла " + parts.joined(separator: ", ")
     }
     private var sub: String {
         (d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було") + (d.schedMin.map { " · за графіком " + durM($0) } ?? "")
