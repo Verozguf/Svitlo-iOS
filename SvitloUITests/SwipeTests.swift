@@ -5,11 +5,11 @@ import XCTest
 final class SwipeTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch() -> XCUIApplication {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let seed = Data(#"{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}"#.utf8).base64EncodedString()
         let app = XCUIApplication()
         // -shotDemo 1: тестовий графік без інтернету
-        app.launchArguments = ["-svitloSeed", seed, "-view", "today", "-shotDemo", "1"]
+        app.launchArguments = ["-svitloSeed", seed, "-view", "today", "-shotDemo", "1"] + extra
         app.launch()
         return app
     }
@@ -42,6 +42,21 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Сповіщення"].firstMatch.waitForExistence(timeout: 8), "Не відкрились «Налаштування»")
     }
 
+    /// Вкладка «Вдома»: є лише з розеткою і відкривається
+    func testPowerTab() {
+        let plain = launch()
+        XCTAssertTrue(plain.staticTexts["heroName"].waitForExistence(timeout: 20))
+        XCTAssertFalse(plain.buttons["tab-power"].exists, "Без коду розетки вкладки «Вдома» не має бути")
+        plain.terminate()
+        let app = launch(["-demoPower", "1"])
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        let tab = app.buttons["tab-power"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "З розеткою має з'явитися вкладка «Вдома»")
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["Світло вдома"].firstMatch.waitForExistence(timeout: 8), "Вкладка «Вдома» не відкрилась")
+        XCTAssertTrue(app.staticTexts["Сьогодні"].firstMatch.waitForExistence(timeout: 5), "Немає дня «Сьогодні»")
+    }
+
     /// «Мої графіки» → «Перевірити адресу» відкриває пошук
     func testAddressCheckOpens() {
         let app = launch()
@@ -61,6 +76,16 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
         let bar = app.descendants(matching: .any)["dayBar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "Смуги дня немає")
+        // смуга дня — під верхнім блоком, на екрані її може не бути: прокручуємо потроху, доки вона не стане над нижнім меню
+        let win = app.windows.firstMatch.frame
+        var i = 0
+        while bar.frame.maxY > win.maxY - 160 && i < 10 {
+            let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            s.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            i += 1
+        }
+        XCTAssertLessThan(bar.frame.maxY, win.maxY - 100, "Не вдалося докрутити до смуги дня")
+        sleep(1)
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let tip = app.staticTexts["barTip"]
         XCTAssertTrue(tip.waitForExistence(timeout: 5), "Після торкання смуги не з'явилася підказка")

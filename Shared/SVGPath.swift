@@ -201,6 +201,7 @@ enum Icons {
     static let search = "M11 4.5a6.5 6.5 0 1 0 0.001 0zM20 20l-4.2-4.2"
     static let bulb = "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c1 1 1.5 2 1.5 3h5c0-1 .5-2 1.5-3A6 6 0 0 0 12 3z"
     static let home = "M3 11l9-7 9 7M5 10v10h14V10M10 20v-5h4v5"
+    static let plug = "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"
     static let gear = "M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4"
     static let bell = "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"
     static let list = "M4 6h16M4 12h16M4 18h10"

@@ -99,6 +99,8 @@ struct NotifView: View {
                     .font(AppFont.manrope(15, .bold)).fixedSize(horizontal: false, vertical: true)
             }
 
+            PowerCard(canNotify: !off)
+
             H3(t: "Оформлення")
             Seg(items: [("auto", "Авто"), ("light", "Світла"), ("dark", "Темна")], sel: Binding(
                 get: { store.S.theme },

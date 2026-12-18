@@ -1,0 +1,441 @@
+import SwiftUI
+import UserNotifications
+
+// Датчик світла вдома: розетка Tapo P110, яку перевіряє сервер (Verozguf/Svitlo, src/tapo.js).
+// Програма читає /api/power лише з кодом доступу (UserDefaults powerKey = секрет POWER_KEY на сервері):
+// без коду сервер не каже навіть, що розетка є. Показ угорі вмикається в «Налаштуваннях» (UserDefaults powerShow),
+// сповіщення — NotifS.pw; приходять, коли iOS дає програмі оновитися у фоні (миттєві — на сайті з web push).
+
+struct Power: Codable, Equatable {
+    var configured: Bool = false
+    var on: Bool? = nil          // nil — невідомо: сервер давно не міг перевірити розетку
+    var since: Double? = nil     // мс
+    var seen: Double? = nil
+    var pending: Bool? = nil     // розетка щойно зникла, сервер чекає підтвердження
+    var err: String? = nil
+    var name: String? = nil
+    var log: [[Double]]? = nil   // [[мс, 1|0], …]
+    var src: String? = nil       // "phone" — сигнал від телефона вдома, "tapo" — розетка Tapo
+
+    static func demo(_ now: Date) -> Power {
+        let t = now.timeIntervalSince1970 * 1000, h = 3600000.0
+        return Power(configured: true, on: false, since: t - 80 * 60000, seen: t - 60000, name: "Котел",
+                     log: [[t - 26 * h, 0], [t - 22 * h, 1], [t - 80 * 60000, 0]])
+    }
+
+    /// відключення з журналу: пари «зникло → з'явилося», найновіші першими; кінець nil — триває
+    var outages: [(Date, Date?)] {
+        var out: [(Date, Date?)] = [], off: Date? = nil
+        for x in log ?? [] where x.count == 2 {
+            let t = Date(timeIntervalSince1970: x[0] / 1000)
+            if x[1] == 0 { off = t } else if let o = off { out.append((o, t)); off = nil }
+        }
+        if let o = off { out.append((o, nil)) }
+        return out.reversed()
+    }
+}
+
+/// «10:03», «вчора 22:10», «17 грудня 22:10»
+func powerWhen(_ d: Date, now: Date = Date()) -> String {
+    let days = K.dayDiff(now, d)
+    let p = K.parts(d)
+    return (days == 0 ? "" : days == 1 ? "вчора " : "\(p.day ?? 0) \(K.MN[(p.month ?? 1) - 1]) ") + K.tm(d)
+}
+
+extension Store {
+    /// true — код підійшов, false — не підійшов, nil — сервер не відповів (код не чіпаємо)
+    @discardableResult
+    func loadPower(background: Bool) async -> Bool? {
+        // для автоперевірок і знімків у симуляторі: -demoPower 1 — розетка без сервера
+        if UserDefaults.standard.string(forKey: "demoPower") == "1" { power = Power.demo(Date()); return true }
+        let key = UserDefaults.standard.string(forKey: "powerKey") ?? ""
+        guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { power = nil; return false }
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = 15
+        // код може бути кирилицею, а заголовок — лише латиниця: кодуємо, як і сайт (encodeURIComponent)
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
+        guard let r = try? await URLSession.shared.data(for: req),
+              (r.1 as? HTTPURLResponse)?.statusCode == 200,
+              let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return nil }
+        power = p.configured ? p : nil
+        if !p.configured { if view == "power" { show("today") }; return false }
+        guard let on = p.on, p.pending != true, let since = p.since else { return true }
+        // сповіщення лише про нову зміну; першу відому зміну просто запам'ятовуємо
+        let ud = UserDefaults.standard
+        let last = ud.double(forKey: "powerSince")
+        ud.set(since, forKey: "powerSince")
+        guard background, last > 0, since > last, S.notif.on, S.notif.pw else { return true }
+        let n = UNMutableNotificationContent()
+        let at = Date(timeIntervalSince1970: since / 1000)
+        n.title = on ? "Вдома дали світло" : "Вдома зникло світло"
+        n.body = on ? "О \(K.tm(at))." : "О \(K.tm(at))."
+        // як було відносно графіка першого графіка (дім) — так само, як у web push із сервера
+        if let q = S.profiles.first?.q {
+            let k = K.key(at)
+            let offMin: Int? = on && last > 0 ? K.minute(at) - Int(((since - last) / 60000).rounded()) : nil
+            let note = PowerCalc.note(PowerCalc.around(k) { self.schedFor(q, $0) }, min: K.minute(at), on: on, offMin: offMin)
+            if !note.isEmpty { n.body += " " + note }
+        }
+        n.sound = Notifier.switchSound
+        // у тишу не тривожимо: стан видно в програмі
+        if Notifier.shared.inQuiet(S.notif.quiet, K.minute(Date())) { return true }
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "power", content: n, trigger: nil))
+        return true
+    }
+}
+
+/// Рядок угорі: «Вдома світла немає · з 10:03 (3 год 17 хв)»
+struct PowerPill: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("powerShow") private var show = false
+    let now: Date
+    let ink: Color
+
+    var body: some View {
+        if show, let p = store.power {
+            let tc = text(p)
+            HStack(spacing: 7) {
+                Circle().fill(tc.1).frame(width: 8, height: 8)
+                Text(tc.0).font(AppFont.manrope(13, .bold)).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 9).padding(.trailing, 11).padding(.vertical, 5)
+            .background(Capsule().fill(ink.opacity(0.12)))
+            .padding(.top, 9)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func text(_ p: Power) -> (String, Color) {
+        guard let on = p.on else { return ("Вдома: датчик не на зв’язку" + (p.err.map { " · " + $0 } ?? ""), .gray) }
+        if p.pending == true { return ("Вдома: датчик зник, перевіряю…", .gray) }
+        var t = on ? "Вдома світло є" : "Вдома світла немає"
+        if let s = p.since {
+            let d = Date(timeIntervalSince1970: s / 1000)
+            t += " · з " + powerWhen(d, now: now)
+            if !on { t += " (" + durM(max(1, Int(now.timeIntervalSince(d) / 60))) + ")" }
+        }
+        return (t, on ? Color(hex: 0x2fb84f) : Color(hex: 0xe5484d))
+    }
+}
+
+/// Розділ у «Налаштуваннях»: без коду — поле для коду, з кодом — стан і журнал
+struct PowerCard: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("powerShow") private var show = false
+    @State private var code = ""
+    @State private var bad = false
+    @State private var busy = false
+    let canNotify: Bool
+
+    var body: some View {
+        H3(t: "Датчик світла вдома")
+        if store.power == nil {
+            Card {
+                Mute(t: "Чи є вдома світло насправді, за датчиком удома (телефон на зарядці або розумна розетка). Видно лише з кодом доступу.")
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    SecureField("Код доступу", text: $code)
+                        .font(AppFont.manrope(16, .medium))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.done).onSubmit(connect)
+                        .padding(.horizontal, 12).frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card2))
+                        .accessibilityIdentifier("powerKey")
+                    Button(action: connect) {
+                        Text("Підключити").font(AppFont.manrope(15, .bold)).foregroundColor(.white)
+                            .padding(.horizontal, 16).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.b))
+                    }
+                    .buttonStyle(.plain).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(.top, 10)
+                if bad {
+                    Text("Код не підходить, або датчик ще не налаштовано на сервері.")
+                        .font(AppFont.manrope(13, .medium)).foregroundColor(Color(hex: 0xe5484d)).padding(.top, 8)
+                }
+            }
+        }
+        if let p = store.power {
+            Card {
+                Mute(t: info(p)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                SwRow(title: "Показувати вгорі", sub: "Чи є вдома світло насправді, за датчиком удома", on: $show)
+                SwRow(title: "Сповіщати", sub: canNotify ? "Коли вдома зникає і з’являється світло. Приходять, коли iOS дає програмі оновитися у фоні" : "Спершу увімкніть сповіщення вгорі",
+                      on: Binding(get: { store.S.notif.pw }, set: { store.S.notif.pw = $0; store.save() }), disabled: !canNotify)
+                let O = p.outages.prefix(6)
+                if O.isEmpty {
+                    row(Text("Відключень за 14 днів не було").foregroundColor(Theme.mute), Text(""))
+                } else {
+                    ForEach(Array(O.enumerated()), id: \.offset) { _, o in
+                        row(Text(powerWhen(o.0) + "–" + (o.1.map { K.tm($0) } ?? "зараз")).font(AppFont.manrope(14, .bold)),
+                            Text(o.1.map { durM(max(1, Int($0.timeIntervalSince(o.0) / 60))) } ?? "триває").foregroundColor(Theme.mute))
+                    }
+                }
+                Button {
+                    UserDefaults.standard.removeObject(forKey: "powerKey")
+                    show = false; store.S.notif.pw = false; store.save(); store.power = nil
+                    if store.view == "power" { store.show("today") }
+                } label: {
+                    Text("Вийти з датчика на цьому iPhone").font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute).underline()
+                }
+                .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.top, 10)
+            }
+        }
+    }
+
+    @MainActor private func connect() {
+        let c = code.trimmingCharacters(in: .whitespaces)
+        guard !c.isEmpty, !busy else { return }
+        busy = true
+        UserDefaults.standard.set(c, forKey: "powerKey")
+        Task {
+            let ok = await store.loadPower(background: false)
+            busy = false
+            switch ok {
+            case true?: code = ""; bad = false; show = true; store.toast("Датчик підключено")
+            case false?: bad = true; UserDefaults.standard.removeObject(forKey: "powerKey")
+            case nil: UserDefaults.standard.removeObject(forKey: "powerKey"); store.toast("Сервер не відповідає. Спробуйте ще раз")
+            }
+        }
+    }
+
+    private func info(_ p: Power) -> String {
+        if p.src == "phone" {
+            var s = "Сигнал від телефона вдома: приходить за кілька секунд після зміни."
+            if let e = p.err { s += " " + e + "." }
+            return s
+        }
+        var s = p.name.map { "Розетка «\($0)». " } ?? ""
+        if let e = p.err { s += e + "." }
+        else if p.on == nil { s += p.seen.map { "Остання вдала перевірка о " + powerWhen(Date(timeIntervalSince1970: $0 / 1000)) + "." } ?? "Розетку ще не перевіряли." }
+        else { s += "Сервер питає хмару TP-Link щохвилини, відключення видно за 2–3 хв." }
+        return s
+    }
+
+    private func row(_ a: Text, _ b: Text) -> some View {
+        HStack { a; Spacer(); b.font(AppFont.manrope(14, .medium)) }
+            .monospacedDigit()
+            .padding(.vertical, 9)
+            .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+}
+
+// MARK: - Вкладка «Вдома»: по днях — коли світла справді не було (за розеткою) і що казав графік
+
+struct PowerDay: Equatable {
+    var key: String
+    var label: String
+    var off: [[Int]]       // хвилини від півночі, коли світла не було
+    var unk: [[Int]]       // невідомо: до першого запису журналу і ще не настало
+    var sched: [[Int]]?    // відключення за графіком черги
+    var offMin: Int
+    var schedMin: Int?
+}
+
+enum PowerCalc {
+    /// до 7 днів, найновіший перший; sched(key) — графік черги на день
+    static func days(_ p: Power, now: Date, sched: (String) -> [[Int]]?) -> [PowerDay] {
+        let log = (p.log ?? []).filter { $0.count == 2 }.sorted { $0[0] < $1[0] }
+        let nowMs = now.timeIntervalSince1970 * 1000
+        let from = log.first?[0] ?? p.since ?? p.seen ?? nowMs
+        var spans: [(Double, Double)] = [], o: Double? = nil
+        for x in log { if x[1] == 0 { o = x[0] } else if let a = o { spans.append((a, x[0])); o = nil } }
+        if let a = o { spans.append((a, nowMs)) }
+        else if p.on == false, let s = p.since, !spans.contains(where: { $0.1 == nowMs }) { spans.append((s, nowMs)) }
+
+        var out: [PowerDay] = []
+        for i in 0..<7 {
+            let d = K.addDays(now, -i), k = K.key(d)
+            let a = K.at(k, 0).timeIntervalSince1970 * 1000, b = K.at(k, 1440).timeIntervalSince1970 * 1000
+            if b <= from { break }
+            func toM(_ t: Double) -> Int { max(0, min(1440, Int(((t - a) / 60000).rounded()))) }
+            var unk: [[Int]] = [], off: [[Int]] = [], m = 0
+            if from > a { unk.append([0, toM(from)]) }
+            if nowMs < b { unk.append([toM(nowMs), 1440]) }
+            for (x, y) in spans where y > a && x < b {
+                let s1 = toM(max(x, a)), s2 = toM(min(y, b))
+                if s2 > s1 { off.append([s1, s2]); m += s2 - s1 }
+            }
+            let sc = sched(k)
+            let lim = nowMs < b ? toM(nowMs) : 1440, st0 = from > a ? toM(from) : 0
+            var sm: Int? = nil
+            if let sc = sc {
+                var n = 0
+                for o in sc where o.count == 2 { n += max(0, min(o[1], lim) - max(o[0], st0)) }
+                sm = n
+            }
+            let dp = K.parts(d)
+            let label = i == 0 ? "Сьогодні" : i == 1 ? "Вчора" : "\(K.DN[(dp.weekday ?? 1) - 1]), \(dp.day ?? 0) \(K.MN[(dp.month ?? 1) - 1])"
+            out.append(PowerDay(key: k, label: label, off: off, unk: unk, sched: sc, offMin: m, schedMin: sm))
+        }
+        return out
+    }
+
+    /// відключення навколо дня (учора −1440, сьогодні, завтра +1440), стики злиті — як outsAround на сервері
+    static func around(_ key: String, sched: (String) -> [[Int]]?) -> [[Int]] {
+        let d = K.at(key, 0)
+        var all: [[Int]] = []
+        for (dd, sh) in [(K.addDays(d, -1), -1440), (d, 0), (K.addDays(d, 1), 1440)] {
+            for o in sched(K.key(dd)) ?? [] where o.count == 2 { all.append([o[0] + sh, o[1] + sh]) }
+        }
+        all.sort { $0[0] < $1[0] }
+        var m: [[Int]] = []
+        for o in all { if let l = m.last, o[0] <= l[1] { m[m.count - 1][1] = max(l[1], o[1]) } else { m.append(o) } }
+        return m
+    }
+
+    /// «На 40 хв раніше за графіком.» — те саме, що scheduleNote на сервері
+    /// offMin — коли світло зникло (для «дали»): після кінця відключення за графіком — значить, воно було позапланове
+    static func note(_ outs: [[Int]], min: Int, on: Bool, offMin: Int? = nil) -> String {
+        let near = 10, far = 180
+        let inside = outs.first { min >= $0[0] && min < $0[1] }
+        if on {
+            if let i = inside { return i[1] - min <= near ? "За графіком." : "На \(durM(i[1] - min)) раніше за графіком." }
+            if let e = outs.last(where: { $0[1] <= min && min - $0[1] <= far }) {
+                if let o = offMin, o >= e[1] { return "Не за графіком." }
+                return min - e[1] <= near ? "За графіком." : "На \(durM(min - e[1])) пізніше за графіком." }
+            return ""
+        }
+        if let i = inside { return min - i[0] <= near ? "За графіком." : "На \(durM(min - i[0])) пізніше за графіком." }
+        if let n = outs.first(where: { $0[0] > min }) {
+            if n[0] - min <= near { return "За графіком." }
+            if n[0] - min <= far { return "На \(durM(n[0] - min)) раніше за графіком." }
+        }
+        return "Не за графіком."
+    }
+}
+
+extension Store {
+    /// графік черги на день: з поточного документа, інакше з історії
+    func schedFor(_ q: String, _ k: String) -> [[Int]]? { dayMap(q)[k]?.off ?? S.hist[k]?[q] }
+}
+
+/// Смужка доби: жовте тло, сині проміжки, заштриховане невідоме
+struct PowerStrip: View {
+    let d: PowerDay
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .leading) {
+                Theme.y.opacity(0.85)
+                ForEach(Array(d.unk.enumerated()), id: \.offset) { _, u in
+                    Rectangle().fill(Color.gray.opacity(0.28))
+                        .frame(width: w * CGFloat(u[1] - u[0]) / 1440).offset(x: w * CGFloat(u[0]) / 1440)
+                }
+                ForEach(Array(d.off.enumerated()), id: \.offset) { _, u in
+                    Rectangle().fill(Theme.b)
+                        .frame(width: max(1, w * CGFloat(u[1] - u[0]) / 1440)).offset(x: w * CGFloat(u[0]) / 1440)
+                }
+            }
+        }
+        .frame(height: 22)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}
+
+struct SchedStrip: View {
+    let off: [[Int]]
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .leading) {
+                Color.gray.opacity(0.14)
+                ForEach(Array(off.enumerated()), id: \.offset) { _, u in
+                    Rectangle().fill(Theme.b.opacity(0.45))
+                        .frame(width: max(1, w * CGFloat(u[1] - u[0]) / 1440)).offset(x: w * CGFloat(u[0]) / 1440)
+                }
+            }
+        }
+        .frame(height: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+}
+
+struct PowerDayRow: View {
+    let d: PowerDay
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(d.label).font(AppFont.manrope(14, .bold))
+                Spacer()
+                Text(sub).font(AppFont.manrope(12, .bold)).foregroundColor(Theme.mute).monospacedDigit()
+            }
+            PowerStrip(d: d)
+                .accessibilityElement().accessibilityLabel(axLabel)
+            SchedStrip(off: d.sched ?? []).accessibilityHidden(true)
+        }
+        .padding(.top, 16)
+    }
+    private var axLabel: String {
+        if d.off.isEmpty { return d.label + ": світло було" }
+        let parts: [String] = d.off.map { (o: [Int]) -> String in fm(o[0]) + "–" + fm(o[1]) }
+        return d.label + ": без світла " + parts.joined(separator: ", ")
+    }
+    private var sub: String {
+        (d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було") + (d.schedMin.map { " · за графіком " + durM($0) } ?? "")
+    }
+}
+
+/// Вкладка «Вдома» — з'являється лише з кодом доступу
+struct PowerView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+            content(ctx.date)
+        }
+    }
+    @ViewBuilder private func content(_ now: Date) -> some View {
+        let days = dayList(now)
+        VStack(alignment: .leading, spacing: 0) {
+            H2(t: "Світло вдома")
+            Mute(t: status(now)).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            if days.isEmpty {
+                Mute(t: "Даних ще немає: датчик тільки підключили.").padding(.top, 14)
+            } else {
+                totals(days)
+                ForEach(days, id: \.key) { PowerDayRow(d: $0) }
+                legend
+            }
+        }
+        .accessibilityIdentifier("powerView")
+    }
+    private func dayList(_ now: Date) -> [PowerDay] {
+        guard let p = store.power else { return [] }
+        let q = store.cur.q, st = store
+        return PowerCalc.days(p, now: now, sched: { k in st.schedFor(q, k) })
+    }
+    private func status(_ now: Date) -> String {
+        guard let p = store.power else { return "" }
+        guard let on = p.on else { return "Датчик не на зв’язку" + (p.err.map { ": " + $0 } ?? "") + "." }
+        let s = p.since.map { " з " + powerWhen(Date(timeIntervalSince1970: $0 / 1000), now: now) } ?? ""
+        return (on ? "Зараз світло є" : "Зараз світла немає") + s + ". Порівняння з графіком «\(store.pname(store.cur))» (черга \(store.cur.q))."
+    }
+    private func totals(_ days: [PowerDay]) -> some View {
+        let t = days.reduce(0) { $0 + $1.offMin }, s = days.reduce(0) { $0 + ($1.schedMin ?? 0) }
+        return HStack(spacing: 10) {
+            tile(t > 0 ? durM(t) : "0", days.count == 1 ? "без світла сьогодні" : "без світла за \(days.count) дн.")
+            tile(durM(s), "за графіком")
+        }
+        .padding(.top, 12)
+    }
+    private func tile(_ v: String, _ l: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(AppFont.manrope(20, .bold)).monospacedDigit()
+            Text(l).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
+    }
+    private var legend: some View {
+        HStack(spacing: 14) {
+            key(Theme.y, "світло було"); key(Theme.b, "не було"); key(Theme.b.opacity(0.45), "за графіком")
+        }
+        .padding(.top, 14)
+    }
+    private func key(_ c: Color, _ t: String) -> some View {
+        HStack(spacing: 6) { RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 12, height: 12); Text(t).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute) }
+    }
+}

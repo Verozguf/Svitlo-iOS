@@ -146,4 +146,48 @@ final class LogicTests: XCTestCase {
         try data.write(to: Store.backupURL)
         XCTAssertEqual(Store.readSaved()?.profiles.first?.name, "Батьки")
     }
+
+    /// розетка Tapo: відповідь /api/power і журнал відключень (найновіше першим, незакінчене — «триває»)
+    func testPowerLog() throws {
+        let json = #"{"configured":true,"on":false,"since":1766045000000,"seen":1766050000000,"err":null,"name":"Котел","log":[[1765950000000,0],[1765963000000,1],[1766045000000,0]]}"#
+        let p = try JSONDecoder().decode(Power.self, from: Data(json.utf8))
+        XCTAssertEqual(p.on, false)
+        XCTAssertEqual(p.name, "Котел")
+        let o = p.outages
+        XCTAssertEqual(o.count, 2)
+        XCTAssertNil(o[0].1, "останнє відключення ще триває")
+        XCTAssertEqual(o[1].1!.timeIntervalSince(o[1].0), 13000, accuracy: 1)
+        let none = try JSONDecoder().decode(Power.self, from: Data(#"{"configured":false}"#.utf8))
+        XCTAssertFalse(none.configured)
+        XCTAssertTrue(none.outages.isEmpty)
+        XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
+    }
+
+    func testPowerNoteAndDays() {
+        let o = [[60, 300], [840, 1140]]
+        XCTAssertEqual(PowerCalc.note(o, min: 250, on: true), "На 50 хв раніше за графіком.")
+        XCTAssertEqual(PowerCalc.note(o, min: 305, on: true), "За графіком.")
+        XCTAssertEqual(PowerCalc.note(o, min: 400, on: true), "На 1 год 40 хв пізніше за графіком.")
+        XCTAssertEqual(PowerCalc.note(o, min: 780, on: false), "На 1 год раніше за графіком.")
+        XCTAssertEqual(PowerCalc.note(o, min: 500, on: false), "Не за графіком.")
+        XCTAssertEqual(PowerCalc.note([], min: 500, on: true), "")
+        XCTAssertEqual(PowerCalc.note(o, min: 400, on: true, offMin: 360), "Не за графіком.", "зникло вже після графіка — позапланове")
+        // через північ: учора 22–24 і сьогодні 0–2 — одне відключення
+        let today = K.key(Date()), yest = K.key(K.addDays(Date(), -1))
+        let sch: [String: [[Int]]] = [yest: [[1320, 1440]], today: [[0, 120]]]
+        XCTAssertEqual(PowerCalc.around(today) { sch[$0] }, [[-120, 120]])
+        // дні: від першого запису журналу; сьогодні до «зараз»
+        let noon = K.at(today, 720)
+        let ms = { (d: Date) in d.timeIntervalSince1970 * 1000 }
+        let p = Power(configured: true, on: false, since: ms(K.at(today, 600)), log: [[ms(K.at(yest, 480)), 0], [ms(K.at(yest, 600)), 1], [ms(K.at(today, 600)), 0]])
+        let days = PowerCalc.days(p, now: noon) { sch[$0] }
+        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(days[0].label, "Сьогодні")
+        XCTAssertEqual(days[0].off, [[600, 720]])
+        XCTAssertEqual(days[0].offMin, 120)
+        XCTAssertEqual(days[0].schedMin, 120, "графік рахується до «зараз»")
+        XCTAssertEqual(days[1].off, [[480, 600]])
+        XCTAssertEqual(days[1].unk, [[0, 480]], "до першого запису — невідомо")
+        XCTAssertEqual(days[1].schedMin, 1440 - 1320, "учора за графіком лише з 08:00 до кінця дня: 22:00–24:00")
+    }
 }
