@@ -55,6 +55,13 @@ final class SwipeTests: XCTestCase {
         tab.tap()
         XCTAssertTrue(app.staticTexts["Світло вдома"].firstMatch.waitForExistence(timeout: 8), "Вкладка «Вдома» не відкрилась")
         XCTAssertTrue(app.staticTexts["Сьогодні"].firstMatch.waitForExistence(timeout: 5), "Немає дня «Сьогодні»")
+        // торкання смуги «Вдома» показує час (крок 5 хв) і стан
+        let bar = app.descendants(matching: .any)["powerBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "Немає смуги «Вдома»")
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let tip = app.descendants(matching: .any)["powerTip"].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 5), "Після торкання смуги «Вдома» не з'явилася підказка")
+        XCTAssertTrue(tip.label.contains("12:00"), "Посередині смуги має бути 12:00 (зараз: «\(tip.label)»)")
     }
 
     /// «Мої графіки» → «Перевірити адресу» відкриває пошук

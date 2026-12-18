@@ -411,9 +411,11 @@ struct PowerDayRow: View {
                     .font(AppFont.manrope(13, .bold)).foregroundColor(d.offMin > 0 ? Theme.ink : Theme.mute).monospacedDigit()
             }
             .padding(.bottom, 10)
-            lane("Вдома") { PowerStrip(d: d).accessibilityElement().accessibilityLabel(axLabel) }
-            lane("Графік") { SchedStrip(off: d.sched).accessibilityHidden(true) }
-                .padding(.top, 6)
+            VStack(spacing: 6) {
+                lane("Вдома") { PowerStrip(d: d).accessibilityElement().accessibilityLabel(axLabel) }
+                lane("Графік") { SchedStrip(off: d.sched).accessibilityHidden(true) }
+            }
+            .overlay { PowerScrub(d: d).padding(.leading, 58) }
             HStack(spacing: 0) {
                 Color.clear.frame(width: 58)
                 Ticks().font(AppFont.manrope(11, .medium))
@@ -513,5 +515,77 @@ struct PowerView: View {
     }
     private func key(_ c: Color, _ t: String) -> some View {
         HStack(spacing: 6) { RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 12, height: 12); Text(t).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute) }
+    }
+}
+
+
+/// Торкання смуг «Вдома»/«Графік»: над пальцем час (крок 5 хв) і стан, як на смузі дня.
+struct PowerScrub: View {
+    let d: PowerDay
+    @State private var minute: Int? = nil
+    @State private var hideTick = 0
+
+    static func tip(_ d: PowerDay, _ t: Int) -> (String, String) {
+        let hit = { (l: [[Int]]) in l.first(where: { t >= $0[0] && t < $0[1] }) }
+        let home: String
+        if hit(d.unk) != nil { home = "ще невідомо" }
+        else if let o = hit(d.off) { home = "світла не було " + fm(o[0]) + "–" + fm(o[1]) }
+        else { home = "світло було" }
+        var sch = ""
+        if let s = d.sched {
+            if let z = hit(s) { sch = "за графіком відключення " + fm(z[0]) + "–" + fm(z[1]) } else { sch = "за графіком світло" }
+        }
+        return (fm(t) + " · " + home, sch)
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .topLeading) {
+                Color.clear.contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { e in
+                        let x = min(max(0, e.location.x), w)
+                        let t = min(1435, Int((x / max(1, w) * 1440 / 5).rounded()) * 5)
+                        Haptic.tap()
+                        withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
+                        hideTick += 1
+                        let tick = hideTick
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
+                        }
+                    })
+                    .accessibilityElement()
+                    .accessibilityIdentifier("powerBar")
+                    .accessibilityLabel("Смуга світла вдома")
+                    .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці")
+                    .accessibilityAddTraits(.isButton)
+                if let t = minute {
+                    let x = CGFloat(t) / 1440 * w
+                    Rectangle().fill(Theme.ink).frame(width: 2, height: g.size.height)
+                        .offset(x: x - 1)
+                        .allowsHitTesting(false)
+                    let tp = PowerScrub.tip(d, t)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tp.0).font(AppFont.manrope(13, .bold))
+                        if !tp.1.isEmpty { Text(tp.1).font(AppFont.manrope(12, .medium)).opacity(0.8) }
+                    }
+                    .foregroundColor(Theme.ink).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.mute.opacity(0.3), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .alignmentGuide(.leading) { dd in
+                        -(min(max(x - dd.width / 2, -58), max(0, w - dd.width)))
+                    }
+                    .alignmentGuide(.top) { dd in dd.height + 6 }
+                    .frame(width: w, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("powerTip")
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
+        }
     }
 }

@@ -163,6 +163,15 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
     }
 
+    func testPowerTip() {
+        let d = PowerDay(key: "2026-12-18", label: "Сьогодні", off: [[485, 707]], unk: [[1200, 1440]], sched: [[600, 720]], offMin: 222, schedMin: 120)
+        XCTAssertEqual(PowerScrub.tip(d, 600).0, "10:00 · світла не було 08:05–11:47")
+        XCTAssertEqual(PowerScrub.tip(d, 600).1, "за графіком відключення 10:00–12:00")
+        XCTAssertEqual(PowerScrub.tip(d, 300).0, "05:00 · світло було")
+        XCTAssertEqual(PowerScrub.tip(d, 300).1, "за графіком світло")
+        XCTAssertEqual(PowerScrub.tip(d, 1300).0, "21:40 · ще невідомо")
+    }
+
     func testPowerNoteAndDays() {
         let o = [[60, 300], [840, 1140]]
         XCTAssertEqual(PowerCalc.note(o, min: 250, on: true), "На 50 хв раніше за графіком.")

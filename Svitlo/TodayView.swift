@@ -386,7 +386,7 @@ struct BarScrub: View {
                 Color.clear.contentShape(Rectangle())
                     .gesture(SpatialTapGesture().onEnded { e in
                         let x = min(max(0, e.location.x), w)
-                        let t = min(1439, Int((x / max(1, w) * 1440 / 5).rounded()) * 5)
+                        let t = min(1410, Int((x / max(1, w) * 1440 / 30).rounded()) * 30)
                         Haptic.tap()
                         withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
                         hideTick += 1
