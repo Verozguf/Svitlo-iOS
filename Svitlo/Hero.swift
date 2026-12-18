@@ -58,6 +58,7 @@ struct Hero: View {
                     if !fr.isEmpty {
                         Text(fr).font(AppFont.manrope(13, .medium)).monospacedDigit().opacity(0.72).padding(.top, 6)
                     }
+                    PowerPill(now: now, ink: ink)
                     if let ny = nyText(now) {
                         Text(ny)
                             .font(AppFont.manrope(13, .bold))

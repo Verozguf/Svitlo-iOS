@@ -230,9 +230,10 @@ struct NotifS: Codable, Equatable {
     var quiet = Quiet()
     var flip = true        // сповіщення в момент, коли світло вимикають / вмикають
     var live = false       // Live Activity: Динамічний острів і екран блокування
+    var pw = false         // розетка Tapo вдома: «зникло / дали світло»
 
     init() {}
-    enum CodingKeys: String, CodingKey { case on, lead, chg, tmr, quiet, flip, live }
+    enum CodingKeys: String, CodingKey { case on, lead, chg, tmr, quiet, flip, live, pw }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         on = (try? c.decode(Bool.self, forKey: .on)) ?? false
@@ -242,6 +243,7 @@ struct NotifS: Codable, Equatable {
         quiet = (try? c.decode(Quiet.self, forKey: .quiet)) ?? Quiet()
         flip = (try? c.decode(Bool.self, forKey: .flip)) ?? true
         live = (try? c.decode(Bool.self, forKey: .live)) ?? false
+        pw = (try? c.decode(Bool.self, forKey: .pw)) ?? false
     }
 }
 

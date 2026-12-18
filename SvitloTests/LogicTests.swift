@@ -146,4 +146,20 @@ final class LogicTests: XCTestCase {
         try data.write(to: Store.backupURL)
         XCTAssertEqual(Store.readSaved()?.profiles.first?.name, "Батьки")
     }
+
+    /// розетка Tapo: відповідь /api/power і журнал відключень (найновіше першим, незакінчене — «триває»)
+    func testPowerLog() throws {
+        let json = #"{"configured":true,"on":false,"since":1766045000000,"seen":1766050000000,"err":null,"name":"Котел","log":[[1765950000000,0],[1765963000000,1],[1766045000000,0]]}"#
+        let p = try JSONDecoder().decode(Power.self, from: Data(json.utf8))
+        XCTAssertEqual(p.on, false)
+        XCTAssertEqual(p.name, "Котел")
+        let o = p.outages
+        XCTAssertEqual(o.count, 2)
+        XCTAssertNil(o[0].1, "останнє відключення ще триває")
+        XCTAssertEqual(o[1].1!.timeIntervalSince(o[1].0), 13000, accuracy: 1)
+        let none = try JSONDecoder().decode(Power.self, from: Data(#"{"configured":false}"#.utf8))
+        XCTAssertFalse(none.configured)
+        XCTAssertTrue(none.outages.isEmpty)
+        XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
+    }
 }

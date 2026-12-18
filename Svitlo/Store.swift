@@ -25,6 +25,8 @@ final class Store: ObservableObject {
     @Published var obFind = false
     @Published var scrollTopTick = 0
     @Published var notifStatus: Int = 0      // 0 не питали, 1 дозволено, 2 заборонено
+    /// розетка Tapo вдома (сервер, /api/power); nil — не налаштовано
+    @Published var power: Power? = nil
 
     private let K_SAVE = "svitlo.v1"
 
@@ -197,6 +199,7 @@ final class Store: ObservableObject {
         Notifier.shared.reschedule(self)
         Live.sync(self)
         if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
+        await loadPower(background: background)
     }
 
     func keepHist() {
