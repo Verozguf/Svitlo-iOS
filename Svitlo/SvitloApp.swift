@@ -84,6 +84,8 @@ struct Root: View {
                                 switch store.view {
                                 case "profs": ProfilesView()
                                 case "notif": NotifView()
+                                case "power":
+                                    if store.power != nil { PowerView() } else { TodayView() }
                                 default: TodayView()
                                 }
                             }

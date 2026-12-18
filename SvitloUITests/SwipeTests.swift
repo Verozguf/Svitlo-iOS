@@ -5,11 +5,11 @@ import XCTest
 final class SwipeTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch() -> XCUIApplication {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let seed = Data(#"{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}"#.utf8).base64EncodedString()
         let app = XCUIApplication()
         // -shotDemo 1: тестовий графік без інтернету
-        app.launchArguments = ["-svitloSeed", seed, "-view", "today", "-shotDemo", "1"]
+        app.launchArguments = ["-svitloSeed", seed, "-view", "today", "-shotDemo", "1"] + extra
         app.launch()
         return app
     }
@@ -40,6 +40,21 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
         app.buttons["Налаштування"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Сповіщення"].firstMatch.waitForExistence(timeout: 8), "Не відкрились «Налаштування»")
+    }
+
+    /// Вкладка «Вдома»: є лише з розеткою і відкривається
+    func testPowerTab() {
+        let plain = launch()
+        XCTAssertTrue(plain.staticTexts["heroName"].waitForExistence(timeout: 20))
+        XCTAssertFalse(plain.buttons["tab-power"].exists, "Без коду розетки вкладки «Вдома» не має бути")
+        plain.terminate()
+        let app = launch(["-demoPower", "1"])
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        let tab = app.buttons["tab-power"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "З розеткою має з'явитися вкладка «Вдома»")
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["Світло вдома"].firstMatch.waitForExistence(timeout: 8), "Вкладка «Вдома» не відкрилась")
+        XCTAssertTrue(app.staticTexts["Сьогодні"].firstMatch.waitForExistence(timeout: 5), "Немає дня «Сьогодні»")
     }
 
     /// «Мої графіки» → «Перевірити адресу» відкриває пошук

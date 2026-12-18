@@ -368,10 +368,13 @@ struct NavBar: View {
     @Namespace private var ns
     var safeBottom: CGFloat = 0
     let scrollTop: () -> Void
-    private let items: [(String, String, String)] = [
-        ("today", Icons.bulb, "Графік"), ("profs", Icons.home, "Мої графіки"),
-        ("notif", Icons.gear, "Налаштування"),
-    ]
+    // «Вдома» — лише коли підключено розетку (з кодом доступу)
+    private var items: [(String, String, String)] {
+        var a: [(String, String, String)] = [("today", Icons.bulb, "Графік"), ("profs", Icons.home, "Мої графіки")]
+        if store.power != nil { a.append(("power", Icons.plug, "Вдома")) }
+        a.append(("notif", Icons.gear, "Налаштування"))
+        return a
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -399,6 +402,7 @@ struct NavBar: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("tab-" + it.0)
             }
         }
         .padding(.horizontal, 16)
