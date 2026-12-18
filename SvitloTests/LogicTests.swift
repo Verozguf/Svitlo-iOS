@@ -189,5 +189,11 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(days[1].off, [[480, 600]])
         XCTAssertEqual(days[1].unk, [[0, 480]], "до першого запису — невідомо")
         XCTAssertEqual(days[1].schedMin, 1440 - 1320, "учора за графіком лише з 08:00 до кінця дня: 22:00–24:00")
+        XCTAssertEqual(days[0].events, [PowerEvent(s: 600, e: 720, ongoing: true, note: "не за графіком")])
+        XCTAssertEqual(days[1].events.first?.ongoing, false)
+        XCTAssertEqual(PowerCalc.match([60, 120], [[0, 180]]), "за графіком")
+        XCTAssertEqual(PowerCalc.match([60, 240], [[0, 120]]), "частково за графіком")
+        XCTAssertEqual(PowerCalc.match([300, 320], [[0, 120]]), "не за графіком")
+        XCTAssertEqual(PowerCalc.match([300, 320], nil), "")
     }
 }
