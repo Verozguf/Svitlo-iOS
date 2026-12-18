@@ -479,7 +479,8 @@ struct PowerDayRow: View {
             }
             .padding(.bottom, 10)
             VStack(spacing: 6) {
-                lane("Вдома") { PowerStrip(d: d).accessibilityElement().accessibilityLabel(axLabel) }
+                lane("Вдома") { PowerStrip(d: d).accessibilityElement().accessibilityLabel(axLabel).accessibilityIdentifier("powerBar")
+                    .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці") }
                 lane("Графік") { SchedStrip(off: d.sched).accessibilityHidden(true) }
             }
             .overlay { PowerScrub(d: d).padding(.leading, 58) }
@@ -619,15 +620,11 @@ struct PowerScrub: View {
                         withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
                         hideTick += 1
                         let tick = hideTick
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                             if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
                         }
                     })
-                    .accessibilityElement()
-                    .accessibilityIdentifier("powerBar")
-                    .accessibilityLabel("Смуга світла вдома")
-                    .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці")
-                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHidden(true)
                 if let t = minute {
                     let x = CGFloat(t) / 1440 * w
                     Rectangle().fill(Theme.ink).frame(width: 2, height: g.size.height)
@@ -635,7 +632,7 @@ struct PowerScrub: View {
                         .allowsHitTesting(false)
                     let tp = PowerScrub.tip(d, t)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(tp.0).font(AppFont.manrope(13, .bold))
+                        Text(tp.0).font(AppFont.manrope(13, .bold)).accessibilityIdentifier("powerTip")
                         if !tp.1.isEmpty { Text(tp.1).font(AppFont.manrope(12, .medium)).opacity(0.8) }
                     }
                     .foregroundColor(Theme.ink).monospacedDigit()
@@ -649,8 +646,6 @@ struct PowerScrub: View {
                     }
                     .alignmentGuide(.top) { dd in dd.height + 6 }
                     .frame(width: w, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("powerTip")
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }

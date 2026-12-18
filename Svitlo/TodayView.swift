@@ -391,7 +391,7 @@ struct BarScrub: View {
                         withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
                         hideTick += 1
                         let tick = hideTick
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                             if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
                         }
                     })
