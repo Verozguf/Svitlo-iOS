@@ -545,6 +545,7 @@ struct PowerView: View {
                 ForEach(days, id: \.key) { PowerDayRow(d: $0) }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("powerView")
     }
     private func dayList(_ now: Date) -> [PowerDay] {

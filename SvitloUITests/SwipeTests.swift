@@ -58,6 +58,8 @@ final class SwipeTests: XCTestCase {
         // торкання смуги «Вдома» показує час (крок 5 хв) і стан
         let bar = app.descendants(matching: .any)["powerBar"].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "Немає смуги «Вдома»")
+        var n = 0
+        while bar.frame.maxY > app.frame.maxY - 120 && n < 6 { app.swipeUp(); n += 1 }
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '12:00 · '")).firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 4), "Після торкання смуги «Вдома» посередині немає підказки «12:00 · …»")
