@@ -76,6 +76,16 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
         let bar = app.descendants(matching: .any)["dayBar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "Смуги дня немає")
+        // смуга дня — під верхнім блоком, на екрані її може не бути: прокручуємо потроху, доки вона не стане над нижнім меню
+        let win = app.windows.firstMatch.frame
+        var i = 0
+        while bar.frame.maxY > win.maxY - 160 && i < 10 {
+            let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            s.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            i += 1
+        }
+        XCTAssertLessThan(bar.frame.maxY, win.maxY - 100, "Не вдалося докрутити до смуги дня")
+        sleep(1)
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let tip = app.staticTexts["barTip"]
         XCTAssertTrue(tip.waitForExistence(timeout: 5), "Після торкання смуги не з'явилася підказка")

@@ -166,6 +166,7 @@ final class Store: ObservableObject {
         do {
             if let demo = Store.demoDoc() {
                 S.data = demo; loadErr = nil; S.fetchedAt = Date().timeIntervalSince1970 * 1000
+                await loadPower(background: false)   // -demoPower 1: розетка без сервера
                 return
             }
             let j = try await Sched.fetch()
