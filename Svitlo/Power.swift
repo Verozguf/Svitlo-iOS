@@ -17,6 +17,9 @@ struct Power: Codable, Equatable {
     var log: [[Double]]? = nil   // [[мс, 1|0], …]
     var src: String? = nil       // "phone" — сигнал від телефона вдома, "tapo" — розетка Tapo
     var hb: Bool? = nil          // телефон шле «живий» сигнал: сервер знає, коли він замовк
+    var bat: Double? = nil       // заряд телефона-датчика, %
+    var batAt: Double? = nil
+    var match: PMatch? = nil     // збіг відключень удома з чергами за тиждень
 
     static func demo(_ now: Date) -> Power {
         let t = now.timeIntervalSince1970 * 1000, h = 3600000.0
@@ -100,6 +103,12 @@ extension Store {
                                 "Останній сигнал о \(K.tm(Date(timeIntervalSince1970: seen / 1000))). Перевірте, чи телефон на зарядці й має інтернет.")
             }
         }
+        if p.on == false, let bat = p.bat, bat <= 15, let at = p.batAt, now.timeIntervalSince1970 * 1000 - at < 40 * 60000,
+           let since = p.since, ud.double(forKey: "powerLowBatSince") != since {
+            ud.set(since, forKey: "powerLowBatSince")
+            await localNote("power-bat", "Телефон-датчик сідає: \(Int(bat))%",
+                            "Світла вдома немає, і телефон працює від батареї. Коли він вимкнеться, про світло ви не дізнаєтесь.")
+        }
         if p.on == false, let since = p.since, let q = S.profiles.first?.q {
             let k = K.key(now), m = K.minute(now)
             let sinceRel = m - Int(((now.timeIntervalSince1970 * 1000 - since) / 60000).rounded())
@@ -118,6 +127,11 @@ extension Store {
         n.title = title; n.body = body; n.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n, trigger: nil))
     }
+}
+
+struct PMatch: Codable, Equatable {
+    var days: Int
+    var s: [String: Double]
 }
 
 /// Рядок угорі: «Вдома світла немає · з 10:03 (3 год 17 хв)»
@@ -239,6 +253,10 @@ struct PowerCard: View {
         if p.src == "phone" {
             var s = "Сигнал від телефона вдома: приходить за кілька секунд після зміни."
             if let e = p.err { s += " " + e + "." }
+            if let b = p.bat { s += " Заряд телефона: \(Int(b))%" + (p.batAt.map { " (о " + K.tm(Date(timeIntervalSince1970: $0 / 1000)) + ")" } ?? "") + "." }
+            s += p.hb == true ? " Телефон щоразу підтверджує зв’язок: якщо замовкне на 40 хв, прийде сповіщення."
+                              : " Щоб знати, коли телефон замовк, додайте в MacroDroid сигнал раз на 15 хв (без «on»)."
+            if let q = store.S.profiles.first?.q, let sg = PowerCalc.suggest(p.match, cur: q) { s += " " + sg }
             return s
         }
         var s = p.name.map { "Розетка «\($0)». " } ?? ""
@@ -347,6 +365,14 @@ enum PowerCalc {
 
     /// «На 40 хв раніше за графіком.» — те саме, що scheduleNote на сервері
     /// offMin — коли світло зникло (для «дали»): після кінця відключення за графіком — значить, воно було позапланове
+    /// інша черга, що помітно краще збігається з відключеннями вдома (як queueSuggest на сервері)
+    static func suggest(_ m: PMatch?, cur: String) -> String? {
+        guard let m, m.days >= 3, let best = m.s.max(by: { $0.value < $1.value }) else { return nil }
+        let c = m.s[cur] ?? 0
+        guard best.key != cur, best.value >= 0.5, best.value - c >= 0.2 else { return nil }
+        return "Схоже, ваш дім у черзі \(best.key): за \(m.days) дн. відключення вдома збіглися з нею на \(Int((best.value * 100).rounded()))%, а з чергою \(cur) — на \(Int((c * 100).rounded()))%."
+    }
+
     /// світла немає з sinceRel, а за графіком воно мало з'явитися 15–60 хв тому (як promiseLate на сервері)
     static func late(_ outs: [[Int]], min: Int, sinceRel: Int) -> (end: Int, late: Int)? {
         if outs.contains(where: { min >= $0[0] && min < $0[1] }) { return nil }
@@ -529,7 +555,9 @@ struct PowerView: View {
         guard let p = store.power else { return "" }
         guard let on = p.on else { return "Датчик не на зв’язку" + (p.err.map { ": " + $0 } ?? "") + "." }
         let s = p.since.map { " з " + powerWhen(Date(timeIntervalSince1970: $0 / 1000), now: now) } ?? ""
-        return (on ? "Зараз світло є" : "Зараз світла немає") + s + ". Порівняння з графіком «\(store.pname(store.cur))» (черга \(store.cur.q))."
+        var t = (on ? "Зараз світло є" : "Зараз світла немає") + s + ". Порівняння з графіком «\(store.pname(store.cur))» (черга \(store.cur.q))."
+        if let q = store.S.profiles.first?.q, let sg = PowerCalc.suggest(p.match, cur: q) { t += " " + sg }
+        return t
     }
     private func totals(_ days: [PowerDay]) -> some View {
         let t = days.reduce(0) { $0 + $1.offMin }, s = days.reduce(0) { $0 + ($1.schedMin ?? 0) }

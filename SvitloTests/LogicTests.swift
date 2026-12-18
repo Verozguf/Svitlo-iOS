@@ -163,6 +163,13 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
     }
 
+    func testQueueSuggest() {
+        let m = PMatch(days: 3, s: ["3.1": 0.1, "3.2": 0.9, "1.1": 0.6])
+        XCTAssertTrue(PowerCalc.suggest(m, cur: "3.1")?.hasPrefix("Схоже, ваш дім у черзі 3.2") == true)
+        XCTAssertNil(PowerCalc.suggest(m, cur: "3.2"))
+        XCTAssertNil(PowerCalc.suggest(PMatch(days: 2, s: m.s), cur: "3.1"))
+    }
+
     func testPowerLate() {
         let o = [[600, 720]]
         XCTAssertNil(PowerCalc.late(o, min: 730, sinceRel: 590))
