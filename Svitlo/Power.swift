@@ -73,7 +73,8 @@ extension Store {
         // як було відносно графіка першого графіка (дім) — так само, як у web push із сервера
         if let q = S.profiles.first?.q {
             let k = K.key(at)
-            let note = PowerCalc.note(PowerCalc.around(k) { self.schedFor(q, $0) }, min: K.minute(at), on: on)
+            let offMin: Int? = on && last > 0 ? K.minute(at) - Int(((since - last) / 60000).rounded()) : nil
+            let note = PowerCalc.note(PowerCalc.around(k) { self.schedFor(q, $0) }, min: K.minute(at), on: on, offMin: offMin)
             if !note.isEmpty { n.body += " " + note }
         }
         n.sound = Notifier.switchSound
@@ -275,12 +276,15 @@ enum PowerCalc {
     }
 
     /// «На 40 хв раніше за графіком.» — те саме, що scheduleNote на сервері
-    static func note(_ outs: [[Int]], min: Int, on: Bool) -> String {
+    /// offMin — коли світло зникло (для «дали»): після кінця відключення за графіком — значить, воно було позапланове
+    static func note(_ outs: [[Int]], min: Int, on: Bool, offMin: Int? = nil) -> String {
         let near = 10, far = 180
         let inside = outs.first { min >= $0[0] && min < $0[1] }
         if on {
             if let i = inside { return i[1] - min <= near ? "За графіком." : "На \(durM(i[1] - min)) раніше за графіком." }
-            if let e = outs.last(where: { $0[1] <= min && min - $0[1] <= far }) { return min - e[1] <= near ? "За графіком." : "На \(durM(min - e[1])) пізніше за графіком." }
+            if let e = outs.last(where: { $0[1] <= min && min - $0[1] <= far }) {
+                if let o = offMin, o >= e[1] { return "Не за графіком." }
+                return min - e[1] <= near ? "За графіком." : "На \(durM(min - e[1])) пізніше за графіком." }
             return ""
         }
         if let i = inside { return min - i[0] <= near ? "За графіком." : "На \(durM(min - i[0])) пізніше за графіком." }

@@ -171,6 +171,7 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(PowerCalc.note(o, min: 780, on: false), "На 1 год раніше за графіком.")
         XCTAssertEqual(PowerCalc.note(o, min: 500, on: false), "Не за графіком.")
         XCTAssertEqual(PowerCalc.note([], min: 500, on: true), "")
+        XCTAssertEqual(PowerCalc.note(o, min: 400, on: true, offMin: 360), "Не за графіком.", "зникло вже після графіка — позапланове")
         // через північ: учора 22–24 і сьогодні 0–2 — одне відключення
         let today = K.key(Date()), yest = K.key(K.addDays(Date(), -1))
         let sch: [String: [[Int]]] = [yest: [[1320, 1440]], today: [[0, 120]]]
