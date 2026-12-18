@@ -15,6 +15,7 @@ struct Power: Codable, Equatable {
     var err: String? = nil
     var name: String? = nil
     var log: [[Double]]? = nil   // [[мс, 1|0], …]
+    var src: String? = nil       // "phone" — сигнал від телефона вдома, "tapo" — розетка Tapo
 
     static func demo(_ now: Date) -> Power {
         let t = now.timeIntervalSince1970 * 1000, h = 3600000.0
@@ -69,7 +70,7 @@ extension Store {
         let n = UNMutableNotificationContent()
         let at = Date(timeIntervalSince1970: since / 1000)
         n.title = on ? "Вдома дали світло" : "Вдома зникло світло"
-        n.body = on ? "О \(K.tm(at))." : "Розетка Tapo не на зв’язку з \(K.tm(at))."
+        n.body = on ? "О \(K.tm(at))." : "О \(K.tm(at))."
         // як було відносно графіка першого графіка (дім) — так само, як у web push із сервера
         if let q = S.profiles.first?.q {
             let k = K.key(at)
@@ -108,8 +109,8 @@ struct PowerPill: View {
     }
 
     private func text(_ p: Power) -> (String, Color) {
-        guard let on = p.on else { return ("Вдома: розетка не на зв’язку" + (p.err.map { " · " + $0 } ?? ""), .gray) }
-        if p.pending == true { return ("Вдома: розетка зникла, перевіряю…", .gray) }
+        guard let on = p.on else { return ("Вдома: датчик не на зв’язку" + (p.err.map { " · " + $0 } ?? ""), .gray) }
+        if p.pending == true { return ("Вдома: датчик зник, перевіряю…", .gray) }
         var t = on ? "Вдома світло є" : "Вдома світла немає"
         if let s = p.since {
             let d = Date(timeIntervalSince1970: s / 1000)
@@ -133,7 +134,7 @@ struct PowerCard: View {
         H3(t: "Датчик світла вдома")
         if store.power == nil {
             Card {
-                Mute(t: "Чи є вдома світло насправді, за розумною розеткою. Видно лише з кодом доступу.")
+                Mute(t: "Чи є вдома світло насправді, за датчиком удома (телефон на зарядці або розумна розетка). Видно лише з кодом доступу.")
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     SecureField("Код доступу", text: $code)
@@ -152,7 +153,7 @@ struct PowerCard: View {
                 }
                 .padding(.top, 10)
                 if bad {
-                    Text("Код не підходить, або розетку ще не налаштовано на сервері.")
+                    Text("Код не підходить, або датчик ще не налаштовано на сервері.")
                         .font(AppFont.manrope(13, .medium)).foregroundColor(Color(hex: 0xe5484d)).padding(.top, 8)
                 }
             }
@@ -160,7 +161,7 @@ struct PowerCard: View {
         if let p = store.power {
             Card {
                 Mute(t: info(p)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
-                SwRow(title: "Показувати вгорі", sub: "Чи є вдома світло насправді, за розеткою Tapo", on: $show)
+                SwRow(title: "Показувати вгорі", sub: "Чи є вдома світло насправді, за датчиком удома", on: $show)
                 SwRow(title: "Сповіщати", sub: canNotify ? "Коли вдома зникає і з’являється світло. Приходять, коли iOS дає програмі оновитися у фоні" : "Спершу увімкніть сповіщення вгорі",
                       on: Binding(get: { store.S.notif.pw }, set: { store.S.notif.pw = $0; store.save() }), disabled: !canNotify)
                 let O = p.outages.prefix(6)
@@ -201,6 +202,11 @@ struct PowerCard: View {
     }
 
     private func info(_ p: Power) -> String {
+        if p.src == "phone" {
+            var s = "Сигнал від телефона вдома: приходить за кілька секунд після зміни."
+            if let e = p.err { s += " " + e + "." }
+            return s
+        }
         var s = p.name.map { "Розетка «\($0)». " } ?? ""
         if let e = p.err { s += e + "." }
         else if p.on == nil { s += p.seen.map { "Остання вдала перевірка о " + powerWhen(Date(timeIntervalSince1970: $0 / 1000)) + "." } ?? "Розетку ще не перевіряли." }
@@ -386,7 +392,7 @@ struct PowerView: View {
             H2(t: "Світло вдома")
             Mute(t: status(now)).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             if days.isEmpty {
-                Mute(t: "Даних ще немає: розетку тільки підключили.").padding(.top, 14)
+                Mute(t: "Даних ще немає: датчик тільки підключили.").padding(.top, 14)
             } else {
                 totals(days)
                 ForEach(days, id: \.key) { PowerDayRow(d: $0) }
@@ -402,7 +408,7 @@ struct PowerView: View {
     }
     private func status(_ now: Date) -> String {
         guard let p = store.power else { return "" }
-        guard let on = p.on else { return "Розетка не на зв’язку" + (p.err.map { ": " + $0 } ?? "") + "." }
+        guard let on = p.on else { return "Датчик не на зв’язку" + (p.err.map { ": " + $0 } ?? "") + "." }
         let s = p.since.map { " з " + powerWhen(Date(timeIntervalSince1970: $0 / 1000), now: now) } ?? ""
         return (on ? "Зараз світло є" : "Зараз світла немає") + s + ". Порівняння з графіком «\(store.pname(store.cur))» (черга \(store.cur.q))."
     }
