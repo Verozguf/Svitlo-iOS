@@ -11,6 +11,7 @@ struct SvitloAttributes: ActivityAttributes {
         var nextV: Int          // яким буде стан після зміни
         var nextText: String    // «Відключення о 16:00»
         var winter: Bool? = nil // зимове оформлення (грудень–лютий, якщо не вимкнено в налаштуваннях)
+        var home: String? = nil // справжній стан удома з датчика (лише з кодом): «Вдома світла немає з 18:20»
     }
     var name: String
     var q: String

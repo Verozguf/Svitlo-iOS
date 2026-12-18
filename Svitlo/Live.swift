@@ -57,10 +57,14 @@ enum Live {
         let p = store.cur, map = store.dayMap(p.q), now = Date()
         let v = Sched.valAt(map, now)
         let n = v == -1 ? nil : Sched.nextChange(map, now)
-        let state = SvitloAttributes.ContentState(v: v, since: Sched.prevChange(map, now), until: n?.t,
+        var state = SvitloAttributes.ContentState(v: v, since: Sched.prevChange(map, now), until: n?.t,
                                                   nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now), winter: isWinter(now))
+        // датчик удома — лише для першого графіка (дім)
+        if p.id == store.S.profiles.first?.id, let pw = store.power, let on = pw.on, let since = pw.since {
+            state.home = homeText(on: on, since: since, now: now)
+        }
         let name = store.pname(p)
-        let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)"
+        let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)|\(state.home ?? "")"
         if key == last && !force && !acts.isEmpty { return nil }
         let content = ActivityContent(state: state, staleDate: n?.t)
         if let a = acts.first(where: { $0.attributes.q == p.q && $0.attributes.name == name }) {

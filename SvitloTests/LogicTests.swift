@@ -163,6 +163,14 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
     }
 
+    func testHomeText() {
+        let now = Date()
+        let t = now.timeIntervalSince1970 * 1000
+        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає з " + K.tm(now))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є з "))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).contains("."), "інший день — з датою")
+    }
+
     func testPowerTip() {
         let d = PowerDay(key: "2026-12-18", label: "Сьогодні", off: [[485, 707]], unk: [[1200, 1440]], sched: [[600, 720]], offMin: 222, schedMin: 120)
         XCTAssertEqual(PowerScrub.tip(d, 600).0, "10:00 · світла не було 08:05–11:47")
