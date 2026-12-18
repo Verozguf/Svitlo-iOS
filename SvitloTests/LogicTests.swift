@@ -163,6 +163,15 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(NotifS().pw, "сповіщення розетки вимкнені, поки їх не ввімкнуть")
     }
 
+    func testPowerLate() {
+        let o = [[600, 720]]
+        XCTAssertNil(PowerCalc.late(o, min: 730, sinceRel: 590))
+        XCTAssertEqual(PowerCalc.late(o, min: 740, sinceRel: 590)?.late, 20)
+        XCTAssertNil(PowerCalc.late(o, min: 800, sinceRel: 590))
+        XCTAssertNil(PowerCalc.late(o, min: 740, sinceRel: 730))
+        XCTAssertEqual(PowerCalc.late([[-120, 30]], min: 50, sinceRel: -100)?.end, 30)
+    }
+
     func testHomeText() {
         let now = Date()
         let t = now.timeIntervalSince1970 * 1000

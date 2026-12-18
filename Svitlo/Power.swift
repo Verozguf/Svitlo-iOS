@@ -16,6 +16,7 @@ struct Power: Codable, Equatable {
     var name: String? = nil
     var log: [[Double]]? = nil   // [[мс, 1|0], …]
     var src: String? = nil       // "phone" — сигнал від телефона вдома, "tapo" — розетка Tapo
+    var hb: Bool? = nil          // телефон шле «живий» сигнал: сервер знає, коли він замовк
 
     static func demo(_ now: Date) -> Power {
         let t = now.timeIntervalSince1970 * 1000, h = 3600000.0
@@ -61,6 +62,7 @@ extension Store {
               let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return nil }
         power = p.configured ? p : nil
         if !p.configured { if view == "power" { show("today") }; return false }
+        await watchPower(p)
         guard let on = p.on, p.pending != true, let since = p.since else { return true }
         // сповіщення лише про нову зміну; першу відому зміну просто запам'ятовуємо
         let ud = UserDefaults.standard
@@ -83,6 +85,38 @@ extension Store {
         if Notifier.shared.inQuiet(S.notif.quiet, K.minute(Date())) { return true }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "power", content: n, trigger: nil))
         return true
+    }
+}
+
+extension Store {
+    /// Як на сервері (powerWatch): «датчик не на зв'язку» і «вдома досі немає світла» — по одному разу, лише власнику з кодом
+    func watchPower(_ p: Power) async {
+        guard S.notif.on, S.notif.pw, !Notifier.shared.inQuiet(S.notif.quiet, K.minute(Date())) else { return }
+        let ud = UserDefaults.standard, now = Date()
+        if p.hb == true && p.on == nil, let seen = p.seen {
+            if ud.double(forKey: "powerLostSeen") != seen {
+                ud.set(seen, forKey: "powerLostSeen")
+                await localNote("power-lost", "Датчик удома не на зв’язку",
+                                "Останній сигнал о \(K.tm(Date(timeIntervalSince1970: seen / 1000))). Перевірте, чи телефон на зарядці й має інтернет.")
+            }
+        }
+        if p.on == false, let since = p.since, let q = S.profiles.first?.q {
+            let k = K.key(now), m = K.minute(now)
+            let sinceRel = m - Int(((now.timeIntervalSince1970 * 1000 - since) / 60000).rounded())
+            if let l = PowerCalc.late(PowerCalc.around(k) { self.schedFor(q, $0) }, min: m, sinceRel: sinceRel) {
+                let key = "\(k):\(l.end)"
+                if ud.string(forKey: "powerLateKey") != key {
+                    ud.set(key, forKey: "powerLateKey")
+                    await localNote("power-late", "Вдома досі немає світла",
+                                    "За графіком (черга \(q)) світло мало бути о \(fm(((l.end % 1440) + 1440) % 1440)), минуло \(l.late) хв.")
+                }
+            }
+        }
+    }
+    private func localNote(_ id: String, _ title: String, _ body: String) async {
+        let n = UNMutableNotificationContent()
+        n.title = title; n.body = body; n.sound = .default
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n, trigger: nil))
     }
 }
 
@@ -313,6 +347,13 @@ enum PowerCalc {
 
     /// «На 40 хв раніше за графіком.» — те саме, що scheduleNote на сервері
     /// offMin — коли світло зникло (для «дали»): після кінця відключення за графіком — значить, воно було позапланове
+    /// світла немає з sinceRel, а за графіком воно мало з'явитися 15–60 хв тому (як promiseLate на сервері)
+    static func late(_ outs: [[Int]], min: Int, sinceRel: Int) -> (end: Int, late: Int)? {
+        if outs.contains(where: { min >= $0[0] && min < $0[1] }) { return nil }
+        guard let e = outs.filter({ $0[1] <= min - 15 && min - $0[1] <= 60 && sinceRel < $0[1] }).last else { return nil }
+        return (e[1], min - e[1])
+    }
+
     static func note(_ outs: [[Int]], min: Int, on: Bool, offMin: Int? = nil) -> String {
         let near = 10, far = 180
         let inside = outs.first { min >= $0[0] && min < $0[1] }
