@@ -370,8 +370,8 @@ struct SchedStrip: View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .leading) {
-                if off == nil { Theme.line } else { Theme.y.opacity(0.55) }
-                ForEach(Array((off ?? []).enumerated()), id: \.offset) { _, u in seg(u, w, Theme.b.opacity(0.8), minW: 2) }
+                if off == nil { Theme.line } else { Theme.y.opacity(0.7) }
+                ForEach(Array((off ?? []).enumerated()), id: \.offset) { _, u in seg(u, w, Theme.b, minW: 2) }
                 HourLines()
             }
         }
