@@ -36,9 +36,9 @@ func powerWhen(_ d: Date, now: Date = Date()) -> String {
 }
 
 extension Store {
-    /// повертає false, якщо код не підійшов
+    /// true — код підійшов, false — не підійшов, nil — сервер не відповів (код не чіпаємо)
     @discardableResult
-    func loadPower(background: Bool) async -> Bool {
+    func loadPower(background: Bool) async -> Bool? {
         let key = UserDefaults.standard.string(forKey: "powerKey") ?? ""
         guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { power = nil; return false }
         var req = URLRequest(url: url)
@@ -49,7 +49,7 @@ extension Store {
         req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
         guard let r = try? await URLSession.shared.data(for: req),
               (r.1 as? HTTPURLResponse)?.statusCode == 200,
-              let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return power != nil }
+              let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return nil }
         power = p.configured ? p : nil
         if !p.configured { return false }
         guard let on = p.on, p.pending != true, let since = p.since else { return true }
@@ -168,7 +168,7 @@ struct PowerCard: View {
         }
     }
 
-    private func connect() {
+    @MainActor private func connect() {
         let c = code.trimmingCharacters(in: .whitespaces)
         guard !c.isEmpty, !busy else { return }
         busy = true
@@ -176,15 +176,19 @@ struct PowerCard: View {
         Task {
             let ok = await store.loadPower(background: false)
             busy = false
-            if ok { code = ""; bad = false; show = true; store.toast("Датчик підключено") }
-            else { bad = true; UserDefaults.standard.removeObject(forKey: "powerKey") }
+            switch ok {
+            case true?: code = ""; bad = false; show = true; store.toast("Датчик підключено")
+            case false?: bad = true; UserDefaults.standard.removeObject(forKey: "powerKey")
+            case nil: UserDefaults.standard.removeObject(forKey: "powerKey"); store.toast("Сервер не відповідає. Спробуйте ще раз")
+            }
         }
     }
 
     private func info(_ p: Power) -> String {
         var s = p.name.map { "Розетка «\($0)». " } ?? ""
         if let e = p.err { s += e + "." }
-        else if let t = p.seen { s += "Перевірено о " + K.tm(Date(timeIntervalSince1970: t / 1000)) + ". Сервер питає хмару TP-Link щохвилини, відключення видно за 2–3 хв." }
+        else if p.on == nil { s += p.seen.map { "Остання вдала перевірка о " + powerWhen(Date(timeIntervalSince1970: $0 / 1000)) + "." } ?? "Розетку ще не перевіряли." }
+        else { s += "Сервер питає хмару TP-Link щохвилини, відключення видно за 2–3 хв." }
         return s
     }
 
