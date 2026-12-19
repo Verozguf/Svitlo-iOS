@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   shots:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,10 @@ jobs:
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 5-demo-off; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1 -shotScroll 1; shot 5-demo-list; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; shot 6-widgets; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view power -shotDemo 1 -demoPower 1; shot 8-home; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view power -shotDemo 1 -demoPower 1 -shotScroll 1; shot 8-home-list; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view notif -shotDemo 1 -demoPower 1 -demoUpdate 1; shot 9-settings; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view notif -shotDemo 1 -demoPower 1 -demoUpdate 1 -shotScroll 9; shot 9-settings-end; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotPull 1; shot 7-pull 4; xcrun simctl terminate $UDID ua.svitlo.app
           for v in today profs notif; do xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view $v -shotScroll $([ $v = notif ] && echo 9 || echo 1); shot 4-$v; xcrun simctl terminate $UDID ua.svitlo.app; done
           xcrun simctl ui $UDID appearance dark

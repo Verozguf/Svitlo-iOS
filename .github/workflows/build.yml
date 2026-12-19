@@ -61,6 +61,7 @@ jobs:
         continue-on-error: true
         run: |
           APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/Svitlo-*/Build/Products/Debug-iphonesimulator/Svitlo.app | head -1)
+          xcrun simctl boot $UDID || true; xcrun simctl bootstatus $UDID -b
           xcrun simctl status_bar $UDID override --time 9:41 || true
           xcrun simctl install $UDID "$APP"
           SEED=$(printf '%s' '{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}' | base64)
