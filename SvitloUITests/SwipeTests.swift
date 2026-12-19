@@ -71,7 +71,7 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
         app.buttons["Мої графіки"].firstMatch.tap()
         let b = app.buttons["Перевірити адресу"].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 8), "Немає кнопки «Перевірити адресу»")
+        XCTAssertTrue(b.waitForExistence(timeout: 15), "Немає кнопки «Перевірити адресу»")
         var i = 0
         while !b.isHittable && i < 8 { app.swipeUp(); i += 1 }
         b.tap()

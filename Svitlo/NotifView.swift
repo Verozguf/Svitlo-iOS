@@ -314,7 +314,8 @@ struct SignCard: View {
 struct UpdateCard: View {
     @State private var info: AppUpdate.Info? = nil
     var body: some View {
-        Group {
+        // VStack, а не Group: порожній Group не з'являється на екрані, і .task під ним не запускався
+        VStack(alignment: .leading, spacing: 0) {
             if let i = info {
                 VStack(alignment: .leading, spacing: 0) {
                     H3(t: "Є нова версія")
@@ -339,6 +340,7 @@ struct UpdateCard: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task { info = await AppUpdate.check() }
     }
 }
