@@ -608,7 +608,9 @@ struct HomePill: View {
             : h.hasPrefix("Вдома світла немає") ? Color(red: 0.3, green: 0.55, blue: 1) : Color.gray
         HStack(spacing: small ? 5 : 7) {
             Circle().fill(dot).frame(width: small ? 7 : 9, height: small ? 7 : 9)
-            Text(h).font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.ink)
+            // на малому віджеті коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
+            Text(small ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
+                .font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.ink)
                 .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, small ? 8 : 10).padding(.vertical, small ? 4 : 5)
