@@ -131,6 +131,7 @@ struct NotifView: View {
                     }))
             }
 
+            UpdateCard()
             SignCard()
 
             Mute(t: appVersion, size: 13)
@@ -305,5 +306,66 @@ struct SignCard: View {
                 .accessibilityIdentifier("signCard")
             }
         }
+    }
+}
+
+/// «Є нова версія»: сайт роздає /ios.json ({version, notes, url}), який оновлюється з кожним релізом.
+/// Програма ставиться не з App Store, тож інакше про нову версію не дізнатися.
+struct UpdateCard: View {
+    @State private var info: AppUpdate.Info? = nil
+    var body: some View {
+        // VStack, а не Group: порожній Group не з'являється на екрані, і .task під ним не запускався
+        VStack(alignment: .leading, spacing: 0) {
+            if let i = info {
+                VStack(alignment: .leading, spacing: 0) {
+                    H3(t: "Є нова версія")
+                    Card {
+                        Text("Світло " + i.version).font(AppFont.unbounded(18, .bold))
+                        if let n = i.notes, !n.isEmpty {
+                            Text(n).font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                        }
+                        if let u = URL(string: i.url ?? AppUpdate.releases) {
+                            Link(destination: u) {
+                                Text("Скачати .ipa").font(AppFont.manrope(16, .bold)).foregroundColor(.white)
+                                    .frame(maxWidth: .infinity).frame(height: 48)
+                                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.b))
+                            }
+                            .padding(.top, 12)
+                        }
+                        Text("Відкриється GitHub; поставте файл через Sideloadly або AltStore тим самим Apple ID, і дані збережуться.")
+                            .font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task { info = await AppUpdate.check() }
+    }
+}
+
+enum AppUpdate {
+    struct Info: Decodable { var version: String; var notes: String?; var url: String? }
+    static let releases = "https://github.com/Verozguf/Svitlo-iOS/releases/latest"
+    static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
+
+    /// a новіша за b? «1.0.4.10» > «1.0.4.9»
+    static func newer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
+    }
+
+    static func check() async -> Info? {
+        if ProcessInfo.processInfo.arguments.contains("-demoUpdate") { return Info(version: "9.9.9", notes: "Демо: опис нової версії.", url: nil) }
+        guard let url = URL(string: SITE + "/ios.json") else { return nil }
+        var r = URLRequest(url: url); r.timeoutInterval = 10; r.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let i = try? JSONDecoder().decode(Info.self, from: d), newer(i.version, than: current) else { return nil }
+        return i
     }
 }

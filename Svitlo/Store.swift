@@ -70,7 +70,7 @@ final class Store: ObservableObject {
         S = s
         if !su { ob = "first" }
         // для знімків екрана в CI: simctl launch … -view log
-        if let v = UserDefaults.standard.string(forKey: "view"), ["today", "profs", "notif"].contains(v) { view = v }
+        if let v = UserDefaults.standard.string(forKey: "view"), ["today", "profs", "notif", "power"].contains(v) { view = v }
         if locked {
             unlockObs = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                                object: nil, queue: .main) { [weak self] _ in

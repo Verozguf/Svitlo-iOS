@@ -322,11 +322,7 @@ struct SingleView: View {
                                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 1)
                         }
                     }
-                    if let h = s.home {
-                        Text(small ? h.replacingOccurrences(of: "Вдома ", with: "Вдома: ") : h)
-                            .font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.sub)
-                            .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7).padding(.top, 3)
-                    }
+                    if let h = s.home { HomePill(h: h, th: th, small: small).padding(.top, 4) }
                 }
                 if !small && !large && !s.none {
                     Spacer(minLength: 6)
@@ -591,10 +587,33 @@ struct RectView: View {
                 .font(.system(size: 15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
             if s.next != nil {
                 Text(s.nextText()).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
-                if let t = s.timer { Text(t).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7) }
+                if s.home == nil, let t = s.timer { Text(t).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7) }
+            }
+            // справжній стан удома (з кодом датчика) — замість таймера, бо рядків лише три
+            if let h = s.home {
+                Text(h.replacingOccurrences(of: "Вдома світло є · з ", with: "🏠 є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "🏠 немає з ").replacingOccurrences(of: "Вдома: ", with: "🏠 "))
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+
+/// «● Вдома світло є · з вчора 17:31» — як пігулка вгорі програми: вогник і напівпрозоре тло
+struct HomePill: View {
+    let h: String, th: Pal, small: Bool
+    var body: some View {
+        let dot: Color = h.hasPrefix("Вдома світло є") ? Color(red: 0.2, green: 0.78, blue: 0.35)
+            : h.hasPrefix("Вдома світла немає") ? Color(red: 0.3, green: 0.55, blue: 1) : Color.gray
+        HStack(spacing: small ? 5 : 7) {
+            Circle().fill(dot).frame(width: small ? 7 : 9, height: small ? 7 : 9)
+            // на малому віджеті коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
+            Text(small ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
+                .font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.ink)
+                .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, small ? 8 : 10).padding(.vertical, small ? 4 : 5)
+        .background(Capsule().fill(th.ink.opacity(0.12)))
+    }
+}

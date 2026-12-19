@@ -182,9 +182,10 @@ final class LogicTests: XCTestCase {
     func testHomeText() {
         let now = Date()
         let t = now.timeIntervalSince1970 * 1000
-        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає з " + K.tm(now))
-        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є з "))
-        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).contains("."), "інший день — з датою")
+        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає · з " + K.tm(now))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є · з "))
+        XCTAssertTrue(K.MN.contains { homeText(on: true, since: t - 3 * 86400000, now: now).contains($0) }, "інший день — з датою")
+        XCTAssertTrue(homeText(on: true, since: t - 86400000, now: now).contains("з вчора "), "учора — словом")
     }
 
     func testPowerTip() {
@@ -228,5 +229,13 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(PowerCalc.match([60, 240], [[0, 120]]), "частково за графіком")
         XCTAssertEqual(PowerCalc.match([300, 320], [[0, 120]]), "не за графіком")
         XCTAssertEqual(PowerCalc.match([300, 320], nil), "")
+    }
+
+    func testUpdateVersionCompare() {
+        XCTAssertTrue(AppUpdate.newer("1.0.4.10", than: "1.0.4.9"))
+        XCTAssertTrue(AppUpdate.newer("1.0.5", than: "1.0.4.2"))
+        XCTAssertFalse(AppUpdate.newer("1.0.4.2", than: "1.0.4.2"))
+        XCTAssertFalse(AppUpdate.newer("1.0.4", than: "1.0.4.0"))
+        XCTAssertFalse(AppUpdate.newer("1.0.3.9", than: "1.0.4.0"))
     }
 }

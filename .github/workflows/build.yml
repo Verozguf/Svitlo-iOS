@@ -41,6 +41,7 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];xs=[x for k in d for x in d[k] if 'iOS' in k];m=next((x for x in xs if x['name']=='iPhone 16'),None) or next(x for x in xs if x['name'].startswith('iPhone'));print(m['udid'])")
           echo "Симулятор: $UDID"
+          echo "UDID=$UDID" >> $GITHUB_ENV
           # Злиття в main: якщо той самий код щойно пройшов перевірку на гілці, не повторюємо (економія хвилин).
           if [ "$GITHUB_EVENT_NAME" = push ] && P=$(git rev-parse -q --verify HEAD^2) && [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse $P^{tree})" ]; then
             OK=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$P&status=success" --jq '.total_count' || echo 0)
@@ -53,6 +54,33 @@ jobs:
             exit 1
           fi
           grep -E "Test Case .*(passed|failed)|Executed" test.log | tail -10
+
+      # Знімки ключових екранів (лише на гілці): перед релізом їх дивляться очима, а не лише тестами.
+      - name: Знімки екранів у гілку ios-shots
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/Svitlo-*/Build/Products/Debug-iphonesimulator/Svitlo.app | head -1)
+          xcrun simctl boot $UDID || true; xcrun simctl bootstatus $UDID -b
+          xcrun simctl status_bar $UDID override --time 9:41 || true
+          xcrun simctl install $UDID "$APP"
+          SEED=$(printf '%s' '{"profiles":[{"id":"a","name":"Дім","q":"3.1","on":true},{"id":"b","name":"Батьки","q":"4.2","on":true}],"active":"a","theme":"auto"}' | base64)
+          mkdir -p shots
+          shot(){ n=$1; shift; xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -shotDemo 1 "$@"; sleep 10; xcrun simctl io $UDID screenshot shots/$n.png; xcrun simctl terminate $UDID ua.svitlo.app; }
+          shot 1-today -view today
+          shot 2-today-list -view today -shotScroll 1
+          shot 3-home -view power -demoPower 1
+          shot 4-home-list -view power -demoPower 1 -shotScroll 1
+          shot 5-settings -view notif -demoPower 1 -demoUpdate 1
+          shot 6-settings-power -view notif -demoPower 1 -demoUpdate 1 -shotScroll 9
+          shot 7-profiles -view profs
+          xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; sleep 10; xcrun simctl io $UDID screenshot shots/8-widgets.png; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl ui $UDID appearance dark
+          shot 9-dark-home -view power -demoPower 1
+          for f in shots/*.png; do sips -Z 1000 $f >/dev/null; done
+          cd shots && git init -q -b ios-shots && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Знімки ${{ github.run_number }} (${{ github.sha }})"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ios-shots
 
       - name: Збірка
         run: |

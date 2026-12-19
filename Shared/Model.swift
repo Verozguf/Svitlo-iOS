@@ -281,7 +281,9 @@ func uid() -> String {
 
 /// «Вдома світла немає з 18:20» — стан датчика вдома для віджета й Live Activity
 func homeText(on: Bool, since: Double, now: Date = Date()) -> String {
+    // як у програмі: «Вдома світло є · з вчора 17:31»
     let at = Date(timeIntervalSince1970: since / 1000)
-    let day = K.key(at) == K.key(now) ? "" : String(K.key(at).suffix(5).split(separator: "-").reversed().joined(separator: ".")) + " "
-    return (on ? "Вдома світло є з " : "Вдома світла немає з ") + day + K.tm(at)
+    let days = K.dayDiff(now, at), p = K.parts(at)
+    let day = days <= 0 ? "" : days == 1 ? "вчора " : "\(p.day ?? 0) \(K.MN[(p.month ?? 1) - 1]) "
+    return (on ? "Вдома світло є" : "Вдома світла немає") + " · з " + day + K.tm(at)
 }
