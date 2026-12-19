@@ -221,6 +221,19 @@ struct PowerCard: View {
                             Text(o.1.map { durM(max(1, Int($0.timeIntervalSince(o.0) / 60))) } ?? "триває").foregroundColor(Theme.mute))
                     }
                 }
+                // віджет не бачить налаштувань програми (без App Group, щоб .ipa ставилась будь-чим),
+                // тож код туди вставляють самі: копіюємо його одним дотиком
+                Button {
+                    UIPasteboard.general.string = UserDefaults.standard.string(forKey: "powerKey") ?? ""
+                    Haptic.tap()
+                    store.toast("Код скопійовано. Утримуйте віджет → «Змінити віджет» → вставте в «Код датчика вдома»")
+                } label: {
+                    Label("Скопіювати код для віджета", systemImage: "doc.on.doc")
+                        .font(AppFont.manrope(15, .bold)).foregroundColor(Theme.ink)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card2))
+                }
+                .buttonStyle(.plain).padding(.top, 10).accessibilityIdentifier("copyPowerKey")
                 Button {
                     UserDefaults.standard.removeObject(forKey: "powerKey")
                     show = false; store.S.notif.pw = false; store.save(); store.power = nil

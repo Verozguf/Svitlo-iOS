@@ -591,7 +591,12 @@ struct RectView: View {
                 .font(.system(size: 15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
             if s.next != nil {
                 Text(s.nextText()).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
-                if let t = s.timer { Text(t).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7) }
+                if s.home == nil, let t = s.timer { Text(t).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7) }
+            }
+            // справжній стан удома (з кодом датчика) — замість таймера, бо рядків лише три
+            if let h = s.home {
+                Text(h.replacingOccurrences(of: "Вдома світло є з ", with: "🏠 є з ").replacingOccurrences(of: "Вдома світла немає з ", with: "🏠 немає з ").replacingOccurrences(of: "Вдома: ", with: "🏠 "))
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

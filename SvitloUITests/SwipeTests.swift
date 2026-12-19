@@ -99,4 +99,20 @@ final class SwipeTests: XCTestCase {
         let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '12:00' AND label CONTAINS 'світл'")).firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 4), "Після торкання смуги посередині немає підказки «12:00 · світл…»")
     }
+
+    /// «Налаштування»: картка нової версії і кнопка «Скопіювати код для віджета»
+    func testUpdateCardAndCopyKey() {
+        let app = launch(["-demoPower", "1", "-demoUpdate", "1"])
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        app.buttons["Налаштування"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Є нова версія"].firstMatch.waitForExistence(timeout: 10), "Немає картки «Є нова версія»")
+        XCTAssertTrue(app.links["Скачати .ipa"].firstMatch.exists || app.buttons["Скачати .ipa"].firstMatch.exists, "Немає кнопки «Скачати .ipa»")
+        let copy = app.buttons["copyPowerKey"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8), "Немає кнопки «Скопіювати код для віджета»")
+        var n = 0
+        while !copy.isHittable && n < 10 { app.swipeUp(); n += 1 }
+        copy.tap()
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Код скопійовано'")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 4), "Після копіювання немає підказки")
+    }
 }

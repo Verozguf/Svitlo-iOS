@@ -229,4 +229,12 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(PowerCalc.match([300, 320], [[0, 120]]), "не за графіком")
         XCTAssertEqual(PowerCalc.match([300, 320], nil), "")
     }
+
+    func testUpdateVersionCompare() {
+        XCTAssertTrue(AppUpdate.newer("1.0.4.10", than: "1.0.4.9"))
+        XCTAssertTrue(AppUpdate.newer("1.0.5", than: "1.0.4.2"))
+        XCTAssertFalse(AppUpdate.newer("1.0.4.2", than: "1.0.4.2"))
+        XCTAssertFalse(AppUpdate.newer("1.0.4", than: "1.0.4.0"))
+        XCTAssertFalse(AppUpdate.newer("1.0.3.9", than: "1.0.4.0"))
+    }
 }
