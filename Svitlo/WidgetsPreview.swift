@@ -4,9 +4,10 @@ import SwiftUI
 struct WidgetsPreview: View {
     var body: some View {
         let now = Date(), k = K.minute(now)
-        let one = QState(name: "Дім", q: "3.1", v: 0, since: now.addingTimeInterval(-3600),
+        let one = withHome(QState(name: "Дім", q: "3.1", v: 0, since: now.addingTimeInterval(-3600),
                          next: Change(t: now.addingTimeInterval(6130), v: 1),
-                         today: [[0, 180], [min(1380, k + 102), min(1440, k + 342)]], tomorrow: [[360, 540], [1080, 1260]])
+                         today: [[0, 180], [min(1380, k + 102), min(1440, k + 342)]], tomorrow: [[360, 540], [1080, 1260]]),
+                         homeText(on: true, since: (now.timeIntervalSince1970 - 80000) * 1000, now: now))
         let two = QState(name: "Батьки", q: "4.2", v: 1, since: now.addingTimeInterval(-5400),
                          next: Change(t: now.addingTimeInterval(1503), v: 0),
                          today: [[max(0, k - 90), min(1440, k + 25)], [1200, 1380]], tomorrow: nil)
@@ -27,6 +28,8 @@ struct WidgetsPreview: View {
         }
         .background(Color(hex: 0x6d7f9c).ignoresSafeArea())
     }
+
+    private func withHome(_ s: QState, _ h: String) -> QState { var x = s; x.home = h; return x }
 
     private func box<C: View>(_ w: CGFloat, _ h: CGFloat, _ pal: Pal, P: CGFloat? = nil, @ViewBuilder _ c: () -> C) -> some View {
         let p = P ?? (w < 200 ? 13 : 15)

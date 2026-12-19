@@ -182,9 +182,10 @@ final class LogicTests: XCTestCase {
     func testHomeText() {
         let now = Date()
         let t = now.timeIntervalSince1970 * 1000
-        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає з " + K.tm(now))
-        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є з "))
-        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).contains("."), "інший день — з датою")
+        XCTAssertEqual(homeText(on: false, since: t, now: now), "Вдома світла немає · з " + K.tm(now))
+        XCTAssertTrue(homeText(on: true, since: t - 3 * 86400000, now: now).hasPrefix("Вдома світло є · з "))
+        XCTAssertTrue(K.MN.contains { homeText(on: true, since: t - 3 * 86400000, now: now).contains($0) }, "інший день — з датою")
+        XCTAssertTrue(homeText(on: true, since: t - 86400000, now: now).contains("з вчора "), "учора — словом")
     }
 
     func testPowerTip() {
