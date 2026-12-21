@@ -158,11 +158,16 @@ final class Store: ObservableObject {
 
     // MARK: завантаження
 
-    func load(background: Bool = false) async {
-        if loading || locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
+    func load(background: Bool = false, force: Bool = false) async {
+        if locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
+        // попереднє оновлення ще йде — чекаємо, але не довше хвилини: 20–21.12 один запит «завис»
+        // (програму приспали посеред оновлення), і програма пів доби не оновлювала графік
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        if loading && !force && nowMs - triedAt < 60_000 { return }   // «Оновити зараз» (force) — завжди
         loading = true
-        triedAt = Date().timeIntervalSince1970 * 1000
-        defer { loading = false }
+        triedAt = nowMs
+        let gen = triedAt
+        defer { if triedAt == gen { loading = false } }
         do {
             if let demo = Store.demoDoc() {
                 S.data = demo; loadErr = nil; S.fetchedAt = Date().timeIntervalSince1970 * 1000

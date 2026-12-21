@@ -55,7 +55,7 @@ struct Root: View {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { refreshing = true }
         Task {
             let t0 = Date()
-            await store.load()
+            await store.load(force: true)
             await store.loadHist(force: true)
             // щоб значок не блимнув, крутиться щонайменше 0,8 с
             let left = 0.8 - Date().timeIntervalSince(t0)

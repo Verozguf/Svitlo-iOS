@@ -340,7 +340,7 @@ struct SrcCard: View {
         withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spin = true }
         let t0 = Date()
         Task {
-            await store.load()
+            await store.load(force: true)
             let rest = max(0, 0.6 - Date().timeIntervalSince(t0))
             try? await Task.sleep(nanoseconds: UInt64(rest * 1e9))
             withAnimation(.linear(duration: 0)) { spin = false }
