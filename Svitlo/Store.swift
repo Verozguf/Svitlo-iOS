@@ -127,6 +127,10 @@ final class Store: ObservableObject {
         else { t = "Pixel-Svitla (дописи Хмельницькобленерго)" }
         if D.via == "stale" { t += " · збережений, джерела зараз мовчать" }
         if loadErr != nil { t += " · збережений на телефоні" }
+        // 16.12 і 19.12.2026: сервер розпізнав завтрашній графік із сьогоднішньою датою
+        if part.guessed == "redated", dk == K.key(K.addDays(Date(), 1)) {
+            t += ". Обленерго опублікувало його із сьогоднішньою датою, але схоже, що він на завтра"
+        }
         return "Джерело: " + t
     }
     func valAt(_ map: [String: DayM], _ t: Date) -> Int { Sched.valAt(map, t) }

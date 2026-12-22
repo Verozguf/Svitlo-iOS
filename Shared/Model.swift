@@ -136,8 +136,9 @@ struct DayPart: Codable {
     var queues: [String: QPart]?
     var attention: Attention?
     var source: String?      // «hoe.com.ua» — день узято із сайту обленерго
+    var guessed: String?     // «redated» — обленерго підписало завтрашній графік сьогоднішньою датою
 
-    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source }
+    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source, guessed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try? c.decodeIfPresent(String.self, forKey: .date)
@@ -145,6 +146,7 @@ struct DayPart: Codable {
         queues = (try? c.decodeIfPresent([String: Maybe<QPart>].self, forKey: .queues))?.compactMapValues(\.v)
         attention = try? c.decodeIfPresent(Attention.self, forKey: .attention)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
+        guessed = try? c.decodeIfPresent(String.self, forKey: .guessed)
     }
 }
 

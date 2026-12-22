@@ -162,7 +162,8 @@ struct Root: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
-                if phase == .active && store.sinceLoad > 120_000 { await store.load() }
+                // стан питаємо в UIApplication: phase у цьому довгому циклі може лишитися таким, як був під час запуску
+                if UIApplication.shared.applicationState == .active && store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }

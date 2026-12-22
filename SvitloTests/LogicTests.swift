@@ -238,4 +238,14 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(AppUpdate.newer("1.0.4", than: "1.0.4.0"))
         XCTAssertFalse(AppUpdate.newer("1.0.3.9", than: "1.0.4.0"))
     }
+
+    /// Завтрашній графік, який обленерго підписало сьогоднішньою датою: примітка лише на завтра
+    func testRedatedNote() throws {
+        let t = K.key(Date()), tm = K.key(K.addDays(Date(), 1))
+        let j = #"{"via":"pixel","today":{"date":"\#(t)","sourceStatus":"live","guessed":"redated","queues":{"3.1":{"outages":[]}}},"tomorrow":{"date":"\#(tm)","sourceStatus":"live","guessed":"redated","queues":{"3.1":{"outages":[]}}}}"#
+        let s = Store()
+        s.S.data = try JSONDecoder().decode(Doc.self, from: Data(j.utf8))
+        XCTAssertEqual(s.sourceLabel("3.1", tm)?.contains("із сьогоднішньою датою"), true)
+        XCTAssertEqual(s.sourceLabel("3.1", t)?.contains("із сьогоднішньою датою"), false)
+    }
 }
