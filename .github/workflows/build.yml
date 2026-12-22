@@ -64,7 +64,9 @@ jobs:
           if [ "$TIMES" != 1 ]; then ARGS+=(-test-iterations "$TIMES"); fi
           # що робить головний потік програми: якщо тест «не дочекався» її, видно, чи вона зависла, чи загальмував симулятор
           mkdir -p samples
-          ( while sleep 12; do
+          # лише в часткових запусках: у повному це зайве навантаження на симулятор
+          ( [ -n "$ONLY" ] || exit 0
+            while sleep 12; do
               PID=$(pgrep -x Svitlo | head -1) || true
               if [ -n "$PID" ]; then sample "$PID" 1 -file "samples/$(date +%H%M%S)-$PID.txt" >/dev/null 2>&1 || true
               else : > "samples/$(date +%H%M%S)-none.txt"; fi
