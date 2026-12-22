@@ -156,7 +156,8 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? 
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
     let entries = ts.map { t -> Entry in
         var items = qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }
-        if !items.isEmpty { items[0].home = home }
+        // стан удома — з мережі: якщо iOS понад 2 год не дала віджету оновитися, не показуємо застаріле як правду
+        if !items.isEmpty && t.timeIntervalSince(now) < 2 * 3600 { items[0].home = home }
         return Entry(date: t, items: items, sel: sel, key: key)
     }
     // з датчиком оновлюємося частіше: стан удома приходить лише з мережі

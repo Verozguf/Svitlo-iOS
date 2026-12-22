@@ -25,6 +25,7 @@ final class Store: ObservableObject {
     @Published var ob: String? = nil         // "first" | "add" | nil
     @Published var obFind = false
     @Published var scrollTopTick = 0
+    @Published var heroHidden = false        // верхній блок за екраном: сніг і гірлянду не малюємо
     @Published var notifStatus: Int = 0      // 0 не питали, 1 дозволено, 2 заборонено
     /// розетка Tapo вдома (сервер, /api/power); nil — не налаштовано
     @Published var power: Power? = nil
@@ -37,7 +38,11 @@ final class Store: ObservableObject {
     /// коли востаннє пробували оновити (вдало чи ні) — щоб без мережі не смикати сервер кожні 15 с
     var triedAt: Double = 0
     /// мс від останньої спроби або успіху
-    var sinceLoad: Double { Date().timeIntervalSince1970 * 1000 - max(S.fetchedAt, triedAt) }
+    /// від'ємне — годинник телефона перевели назад: вважаємо, що пора оновитися, інакше графік застиг би
+    var sinceLoad: Double {
+        let d = Date().timeIntervalSince1970 * 1000 - max(S.fetchedAt, triedAt)
+        return d < 0 ? .infinity : d
+    }
     private var unlockObs: NSObjectProtocol? = nil
 
     /// Запасна копія у файлі без шифрування до розблокування (графіки й налаштування — не секрет).
@@ -185,7 +190,7 @@ final class Store: ObservableObject {
         // попереднє оновлення ще йде — чекаємо, але не довше хвилини: 20–21.12 один запит «завис»
         // (програму приспали посеред оновлення), і програма пів доби не оновлювала графік
         let nowMs = Date().timeIntervalSince1970 * 1000
-        if loading && !force && nowMs - triedAt < 60_000 { return }   // «Оновити зараз» (force) — завжди
+        if loading && !force && abs(nowMs - triedAt) < 60_000 { return }   // «Оновити зараз» (force) — завжди
         loading = true
         triedAt = nowMs
         let gen = triedAt
@@ -197,6 +202,7 @@ final class Store: ObservableObject {
                 return
             }
             let j = try await Sched.fetch()
+            if triedAt != gen { return }   // тим часом почалося новіше оновлення: не затираємо його старішою відповіддю
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
             loadErr = nil
@@ -220,7 +226,9 @@ final class Store: ObservableObject {
                 }
             }
         } catch {
-            loadErr = "помилка мережі"
+            if triedAt != gen { return }
+            // iOS забрала час у фоні — це не «помилка мережі»
+            if !Task.isCancelled { loadErr = "помилка мережі" }
         }
         keepHist()
         save()
@@ -242,14 +250,15 @@ final class Store: ObservableObject {
             }
             S.hist[date] = o
         }
-        let old = K.key(K.addDays(Date(), -35))
+        let old = K.key(K.addDays(Date(), -8))   // «Вчора» і вкладка «Вдома» (7 днів)
         for k in S.hist.keys where k < old { S.hist[k] = nil }
     }
 
     func loadHist(force: Bool = false) async {
         let now = Date().timeIntervalSince1970 * 1000
-        if !force && now - S.histAt < 30 * 60000 { return }
-        guard let url = URL(string: SITE + "/api/history?days=14") else { return }
+        if locked { return }
+        if !force && abs(now - S.histAt) < 30 * 60000 { return }
+        guard let url = URL(string: SITE + "/api/history?days=8") else { return }
         guard let res = try? await URLSession.shared.data(from: url),
               (res.1 as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
@@ -367,7 +376,7 @@ final class Store: ObservableObject {
         for (i, w) in [(0, "Сьогодні"), (1, "Завтра")] {
             let d = K.addDays(t, i)
             guard let m = map[K.key(d)] else { L.append("\(w): графік ще не опубліковано"); continue }
-            let off = m.off.sorted { $0[0] < $1[0] }
+            let off = Sched.merged(m.off)
             let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
             L.append(""); L.append("\(w), \(K.dm(d)):")
             if off.isEmpty { L.append("відключень немає ✅") }

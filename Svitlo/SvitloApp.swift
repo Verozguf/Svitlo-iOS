@@ -102,7 +102,7 @@ struct Root: View {
                             PullObserver(onPull: { y in onPull(y) }, onRelease: { y in onRelease(y) }, onSwipe: { d in
                                 guard store.view == "today", store.S.profiles.count > 1 else { return }
                                 if store.stepProfile(d) { Haptic.select() } else { Haptic.edge() }
-                            }).frame(height: 1)
+                            }, onHeroHidden: { h in store.heroHidden = h }).frame(height: 1)
                         }
                         .offset(y: -max(0, pull))
                     }

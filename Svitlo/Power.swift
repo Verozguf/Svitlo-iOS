@@ -1,8 +1,9 @@
 import SwiftUI
 import UserNotifications
+import UniformTypeIdentifiers
 
 // Датчик світла вдома: розетка Tapo P110, яку перевіряє сервер (Verozguf/Svitlo, src/tapo.js).
-// Програма читає /api/power лише з кодом доступу (UserDefaults powerKey = секрет POWER_KEY на сервері):
+// Програма читає /api/power лише з кодом доступу (Keychain, Secret.powerKey = секрет POWER_KEY на сервері):
 // без коду сервер не каже навіть, що розетка є. Показ угорі вмикається в «Налаштуваннях» (UserDefaults powerShow),
 // сповіщення — NotifS.pw; приходять, коли iOS дає програмі оновитися у фоні (миттєві — на сайті з web push).
 
@@ -52,17 +53,11 @@ extension Store {
     func loadPower(background: Bool) async -> Bool? {
         // для автоперевірок і знімків у симуляторі: -demoPower 1 — розетка без сервера
         if UserDefaults.standard.string(forKey: "demoPower") == "1" { power = Power.demo(Date()); return true }
-        let key = UserDefaults.standard.string(forKey: "powerKey") ?? ""
-        guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { power = nil; return false }
-        var req = URLRequest(url: url)
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.timeoutInterval = 15
-        // код може бути кирилицею, а заголовок — лише латиниця: кодуємо, як і сайт (encodeURIComponent)
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
-        req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
-        guard let r = try? await URLSession.shared.data(for: req),
-              (r.1 as? HTTPURLResponse)?.statusCode == 200,
-              let p = try? JSONDecoder().decode(Power.self, from: r.0) else { return nil }
+        let key = Secret.powerKey
+        guard !key.isEmpty else { power = nil; return false }
+        guard let d = await Net.power(key), let p = try? JSONDecoder().decode(Power.self, from: d) else { return nil }
+        // поки чекали відповіді, з датчика вийшли або ввели інший код — стара відповідь уже не потрібна
+        guard Secret.powerKey == key else { return nil }
         power = p.configured ? p : nil
         if !p.configured { if view == "power" { show("today") }; return false }
         await watchPower(p)
@@ -75,7 +70,7 @@ extension Store {
         let n = UNMutableNotificationContent()
         let at = Date(timeIntervalSince1970: since / 1000)
         n.title = on ? "Вдома дали світло" : "Вдома зникло світло"
-        n.body = on ? "О \(K.tm(at))." : "О \(K.tm(at))."
+        n.body = "О \(K.tm(at))."
         // як було відносно графіка першого графіка (дім) — так само, як у web push із сервера
         if let q = S.profiles.first?.q {
             let k = K.key(at)
@@ -176,10 +171,12 @@ struct PowerCard: View {
     @State private var code = ""
     @State private var bad = false
     @State private var busy = false
+    @State private var saved = false     // код є, а відповіді сервера ще немає
     let canNotify: Bool
 
     var body: some View {
         H3(t: "Датчик світла вдома")
+            .onAppear { saved = !Secret.powerKey.isEmpty }
         if store.power == nil {
             Card {
                 Mute(t: "Чи є вдома світло насправді, за датчиком удома (телефон на зарядці або розумна розетка). Видно лише з кодом доступу.")
@@ -200,6 +197,10 @@ struct PowerCard: View {
                     .buttonStyle(.plain).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .padding(.top, 10)
+                if !bad && !busy && saved {
+                    Mute(t: "Код уже збережено, але сервер зараз не відповідає. Стан з’явиться сам, щойно відповість.")
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                }
                 if bad {
                     Text("Код не підходить, або датчик ще не налаштовано на сервері.")
                         .font(AppFont.manrope(13, .medium)).foregroundColor(Color(hex: 0xe5484d)).padding(.top, 8)
@@ -224,9 +225,11 @@ struct PowerCard: View {
                 // віджет не бачить налаштувань програми (без App Group, щоб .ipa ставилась будь-чим),
                 // тож код туди вставляють самі: копіюємо його одним дотиком
                 Button {
-                    UIPasteboard.general.string = UserDefaults.standard.string(forKey: "powerKey") ?? ""
+                    // лише на цьому iPhone (не в спільний буфер з Mac чи iPad) і зникає з буфера за 10 хв
+                    UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: Secret.powerKey]],
+                                                  options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                     Haptic.tap()
-                    store.toast("Код скопійовано. Утримуйте віджет → «Змінити віджет» → вставте в «Код датчика вдома»")
+                    store.toast("Код скопійовано на 10 хв. Утримуйте віджет → «Змінити віджет» → вставте в «Код датчика вдома»")
                 } label: {
                     Label("Скопіювати код для віджета", systemImage: "doc.on.doc")
                         .font(AppFont.manrope(15, .bold)).foregroundColor(Theme.ink)
@@ -235,7 +238,7 @@ struct PowerCard: View {
                 }
                 .buttonStyle(.plain).padding(.top, 10).accessibilityIdentifier("copyPowerKey")
                 Button {
-                    UserDefaults.standard.removeObject(forKey: "powerKey")
+                    Secret.powerKey = ""; saved = false
                     show = false; store.S.notif.pw = false; store.save(); store.power = nil
                     if store.view == "power" { store.show("today") }
                 } label: {
@@ -250,14 +253,14 @@ struct PowerCard: View {
         let c = code.trimmingCharacters(in: .whitespaces)
         guard !c.isEmpty, !busy else { return }
         busy = true
-        UserDefaults.standard.set(c, forKey: "powerKey")
+        Secret.powerKey = c
         Task {
             let ok = await store.loadPower(background: false)
             busy = false
             switch ok {
             case true?: code = ""; bad = false; show = true; store.toast("Датчик підключено")
-            case false?: bad = true; UserDefaults.standard.removeObject(forKey: "powerKey")
-            case nil: UserDefaults.standard.removeObject(forKey: "powerKey"); store.toast("Сервер не відповідає. Спробуйте ще раз")
+            case false?: bad = true; Secret.powerKey = ""; saved = false
+            case nil: Secret.powerKey = ""; saved = false; store.toast("Сервер не відповідає. Спробуйте ще раз")
             }
         }
     }

@@ -6,7 +6,7 @@ let SITE = "https://svitlo.svitlo-hm.workers.dev"
 // MARK: - Київський час (як KD/KN/unK на сайті)
 
 enum K {
-    static let tz = TimeZone(identifier: "Europe/Kyiv") ?? .current
+    static let tz = TimeZone(identifier: "Europe/Kyiv") ?? TimeZone(identifier: "Europe/Kiev") ?? .current   // стара iOS знає лише стару назву
     static let cal: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = tz
@@ -212,12 +212,6 @@ struct Profile: Codable, Identifiable, Equatable {
     var on: Bool = true
 }
 
-struct LogEntry: Codable, Equatable {
-    var s: Double          // мс від 1970, як на сайті
-    var e: Double?
-    var q: String?
-}
-
 struct Quiet: Codable, Equatable {
     var on = false
     var from = 1380
@@ -252,7 +246,6 @@ struct NotifS: Codable, Equatable {
 struct Saved: Codable {
     var profiles: [Profile] = []
     var active: String? = nil
-    var log: [LogEntry] = []
     var hist: [String: [String: [[Int]]]] = [:]
     var histAt: Double = 0
     var data: Doc? = nil
@@ -261,12 +254,11 @@ struct Saved: Codable {
     var theme = "auto"
 
     init() {}
-    enum CodingKeys: String, CodingKey { case profiles, active, log, hist, histAt, data, fetchedAt, notif, theme }
+    enum CodingKeys: String, CodingKey { case profiles, active, hist, histAt, data, fetchedAt, notif, theme }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         profiles = (try? c.decode([Profile].self, forKey: .profiles)) ?? []
         active = try? c.decodeIfPresent(String.self, forKey: .active)
-        log = (try? c.decode([LogEntry].self, forKey: .log)) ?? []
         hist = (try? c.decode([String: [String: [[Int]]]].self, forKey: .hist)) ?? [:]
         histAt = (try? c.decode(Double.self, forKey: .histAt)) ?? 0
         data = try? c.decodeIfPresent(Doc.self, forKey: .data)

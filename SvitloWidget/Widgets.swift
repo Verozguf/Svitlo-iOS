@@ -65,15 +65,9 @@ func loadDoc() async -> (Doc?, Bool) {
 /// Стан датчика вдома (лише з кодом): «Вдома світла немає з 18:20»; nil — коду немає або стан невідомий
 func loadHome(_ key: String) async -> String? {
     let key = key.trimmingCharacters(in: .whitespaces)
-    guard !key.isEmpty, let url = URL(string: SITE + "/api/power") else { return nil }
-    var req = URLRequest(url: url)
-    req.cachePolicy = .reloadIgnoringLocalCacheData
-    req.timeoutInterval = 10
-    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
-    req.setValue(key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key, forHTTPHeaderField: "x-power-key")
+    guard !key.isEmpty else { return nil }
     struct P: Decodable { var configured: Bool?; var on: Bool?; var since: Double? }
-    guard let r = try? await URLSession.shared.data(for: req), (r.1 as? HTTPURLResponse)?.statusCode == 200,
-          let p = try? JSONDecoder().decode(P.self, from: r.0), p.configured == true else { return nil }
+    guard let d = await Net.power(key), let p = try? JSONDecoder().decode(P.self, from: d), p.configured == true else { return nil }
     guard let on = p.on, let since = p.since else { return "Вдома: датчик не на зв’язку" }
     return homeText(on: on, since: since)
 }

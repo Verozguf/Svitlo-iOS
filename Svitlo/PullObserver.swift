@@ -8,6 +8,8 @@ struct PullObserver: UIViewRepresentable {
     let onRelease: (CGFloat) -> Void
     /// свайп убік по сторінці: +1 — вліво (наступний графік), -1 — вправо
     var onSwipe: (Int) -> Void = { _ in }
+    /// сторінку прокручено далі за верхній блок (або назад)
+    var onHeroHidden: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coord { Coord() }
 
@@ -23,6 +25,7 @@ struct PullObserver: UIViewRepresentable {
         context.coordinator.onPull = onPull
         context.coordinator.onRelease = onRelease
         context.coordinator.onSwipe = onSwipe
+        context.coordinator.onHeroHidden = onHeroHidden
         if context.coordinator.sv == nil { DispatchQueue.main.async { context.coordinator.attach(from: v) } }
     }
 
@@ -31,6 +34,8 @@ struct PullObserver: UIViewRepresentable {
         var onPull: (CGFloat) -> Void = { _ in }
         var onRelease: (CGFloat) -> Void = { _ in }
         var onSwipe: (Int) -> Void = { _ in }
+        var onHeroHidden: (Bool) -> Void = { _ in }
+        private var hidden: Bool? = nil
         private var obs: NSKeyValueObservation?
 
         func attach(from v: UIView) {
@@ -44,6 +49,8 @@ struct PullObserver: UIViewRepresentable {
                 guard let self else { return }
                 let pull = max(0, -(s.contentOffset.y + s.adjustedContentInset.top))
                 self.onPull(pull)
+                let h = s.contentOffset.y > 700
+                if h != self.hidden { self.hidden = h; self.onHeroHidden(h) }
             }
             s.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
             // Свайпи — справжні UIKit-розпізнавачі на самій сторінці: жест SwiftUI всередині

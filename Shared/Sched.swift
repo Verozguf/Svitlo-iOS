@@ -11,7 +11,7 @@ enum Sched {
             guard let part, let date = part.date, part.sourceStatus != "not_published",
                   let x = part.queues?[q], let o = x.outages else { continue }
             let off = o.map { [toMin($0.from), toMin($0.to)] }.filter { $0[1] > $0[0] }
-            let was = (x.shifted == true ? x.previousOutages ?? [] : []).map { [toMin($0.from), toMin($0.to)] }
+            let was = (x.shifted == true ? x.previousOutages ?? [] : []).map { [toMin($0.from), toMin($0.to)] }.filter { $0[1] > $0[0] }
             out[date] = DayM(off: off, was: was, shifted: x.shifted == true)
         }
         return out
@@ -38,20 +38,24 @@ enum Sched {
     }
 
     static func prevChange(_ map: [String: DayM], _ now: Date) -> Date {
+        // перевіряємо лише межі відключень і днів: раніше йшли назад кроками по 5 хв (до 576 кроків щосекунди)
         let c = valAt(map, now)
-        var t = now.addingTimeInterval(-60)
-        var i = 0
-        while i < 48 * 60 {
-            if valAt(map, t) != c { return t.addingTimeInterval(60) }
-            t = t.addingTimeInterval(-300)
-            i += 5
+        var pts: [Date] = []
+        for (k, m) in map {
+            for o in m.off { pts.append(K.at(k, o[0])); pts.append(K.at(k, o[1])) }
+            pts.append(K.at(k, 0)); pts.append(K.at(k, 1440))
+        }
+        let limit = now.addingTimeInterval(-48 * 3600)
+        for p in pts.sorted(by: >) where p <= now {
+            if p < limit { break }
+            if valAt(map, p.addingTimeInterval(-60)) != c { return p }
         }
         return now.addingTimeInterval(-12 * 3600)
     }
 
     static func periods(_ m: DayM) -> [[Int]] {
         var p: [[Int]] = [], c = 0
-        for o in m.off.sorted(by: { $0[0] < $1[0] }) {
+        for o in merged(m.off) {   // без накладань: інакше сума годин була б більша за справжню
             if o[0] > c { p.append([c, o[0], 0]) }
             p.append([max(o[0], c), o[1], 1])
             c = max(c, o[1])

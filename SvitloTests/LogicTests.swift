@@ -277,4 +277,39 @@ final class LogicTests: XCTestCase {
         s.S.data = doc([t: ["3.1": []]])
         XCTAssertFalse(s.tomorrowIsNew("3.1"), "графіка на завтра немає — крапки немає")
     }
+
+    func testPrevChange() {
+        let map = Sched.dayMap(doc([d1: ["3.1": [[600, 840], [1380, 1440]]], d2: ["3.1": [[0, 120]]]]), "3.1")
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 700)), K.at(d1, 600))
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 903)), K.at(d1, 840))
+        XCTAssertEqual(Sched.prevChange(map, K.at(d2, 60)), K.at(d1, 1380), "відключення через північ — одне")
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 60)), K.at(d1, 0), "до цього дня графіка немає")
+    }
+
+    func testPeriodsOverlap() {
+        let p = Sched.periods(DayM(off: [[600, 900], [660, 720]], was: [], shifted: false))
+        XCTAssertEqual(p, [[0, 600, 0], [600, 900, 1], [900, 1440, 0]], "накладання не псує суму годин")
+    }
+
+    func testLinksAreSafe() {
+        XCTAssertEqual(AppLinks.cleanName(" Дім\nчерга\u{7} "), "Дім черга")
+        XCTAssertEqual(AppUpdate.link("https://evil.example/x.ipa")?.host, "github.com")
+        XCTAssertEqual(AppUpdate.link("https://github.com/Verozguf/Svitlo-iOS/releases/tag/v1")?.path, "/Verozguf/Svitlo-iOS/releases/tag/v1")
+    }
+
+    func testClockMovedBack() {
+        let s = store(doc([d1: ["3.1": []]]))
+        s.S.fetchedAt = Date().timeIntervalSince1970 * 1000 + 86_400_000
+        XCTAssertGreaterThan(s.sinceLoad, 120_000, "годинник перевели назад — графік однаково оновлюється")
+    }
+
+    func testPowerKeyStorage() {
+        let old = Secret.powerKey
+        defer { Secret.powerKey = old }
+        Secret.powerKey = "Світло-2026"
+        XCTAssertEqual(Secret.powerKey, "Світло-2026")
+        Secret.powerKey = ""
+        XCTAssertEqual(Secret.powerKey, "")
+        XCTAssertNil(UserDefaults.standard.string(forKey: "powerKey"))
+    }
 }

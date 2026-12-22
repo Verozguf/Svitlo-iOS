@@ -113,9 +113,9 @@ struct Hero: View {
             ZStack {
                 bg
                 if winter {
-                    Snow(dark: v == 1)
+                    Snow(dark: v == 1, idle: store.heroHidden)
                     Garland(v: v, pb: v == 1 ? max(0, 4 - Int(now.timeIntervalSince(store.prevChange(map, now)) / 3600)) : 4,
-                            padTop: pt, ink: ink)
+                            padTop: pt, ink: ink, idle: store.heroHidden)
                 }
                 // зміна стану: світло дали — біле сяйво розходиться від лампочки; вимкнули — коротке затемнення
                 if flash > 0 {
@@ -416,6 +416,7 @@ final class Flakes {
 
 struct Snow: View {
     let dark: Bool
+    var idle = false
     @State private var fl = Flakes()
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -424,7 +425,7 @@ struct Snow: View {
     var body: some View {
         if !reduce {
             // 30 кадрів на секунду досить для снігу; в режимі енергозбереження сніг зупиняється
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: lowPower)) { ctx in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: lowPower || idle)) { ctx in
                 Canvas { g, size in
                     fl.resize(size)
                     fl.step(ctx.date)
@@ -450,13 +451,18 @@ struct Garland: View {
     let pb: Int        // заряд павербанка, 0…4
     let padTop: CGFloat
     let ink: Color
+    var idle = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     private let C: [Color] = [Color(hex: 0xff5a5a), Color(hex: 0xffd23f), Color(hex: 0x45e08f), Color(hex: 0x5aa8ff), Color(hex: 0xff8ad8)]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce || lowPower || idle)) { ctx in
             Canvas { g, size in draw(g, size, ctx.date.timeIntervalSinceReferenceDate) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

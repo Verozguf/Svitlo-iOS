@@ -41,7 +41,7 @@ final class Notifier {
     func disable(_ store: Store) {
         store.S.notif.on = false
         store.save()
-        c.removeAllPendingNotificationRequests()
+        reschedule(store)   // прибирає всі сповіщення про світло, навіть щойно додані; нагадування про підпис лишаються
         store.toast("Сповіщення вимкнено")
     }
 
@@ -129,6 +129,9 @@ final class Notifier {
         }
     }
 
+    /// дочекатися, поки сповіщення справді передано iOS (інакше у фоні програму приспали б раніше)
+    func flush() async { await chain?.value }
+
     /// iOS тримає не більше 64 запланованих сповіщень і решту мовчки відкидає.
     /// Лишаємо 60 найближчих (ще 2 місця — нагадування про підпис).
     func buildLead(_ store: Store) -> [UNNotificationRequest] {
@@ -162,7 +165,7 @@ final class Notifier {
                     let dt = Int((start.timeIntervalSince(fire) / 60).rounded())
                     let n = UNMutableNotificationContent()
                     n.title = label(p) + ": відключення о " + fm(o[0])
-                    n.body = "Через " + (dt >= 60 ? "\(dt / 60) год \(dt % 60) хв" : "\(dt) хв") + " світла не буде до " + fm(o[1] >= 1440 ? 1440 : o[1]) + ". Встигніть зарядити пристрої."
+                    n.body = "Через " + (dt >= 60 ? durM(dt) : "\(dt) хв") + " світла не буде до " + endText(o[1], next: map[K.key(K.addDays(K.at(k, 0), 1))]) + ". Встигніть зарядити пристрої."
                     n.sound = Notifier.switchSound
                     n.threadIdentifier = "lead-" + p.q
                     let trig = Notifier.trigger(fire)
@@ -173,6 +176,13 @@ final class Notifier {
             }
         }
         return out
+    }
+
+    /// кінець відключення; якщо воно триває й після півночі — справжній кінець наступного дня
+    private func endText(_ e: Int, next: DayM?) -> String {
+        if e < 1440 { return fm(e) }
+        if let n = next, let f = Sched.merged(n.off).first, f[0] == 0 { return f[1] >= 1440 ? "кінця завтрашнього дня" : fm(f[1]) + " (завтра)" }
+        return "24:00"
     }
 
     /// Сповіщення в момент зміни: «світло вимкнули — дадуть о 20:00», «світло дали — наступне відключення о 22:00»
@@ -263,7 +273,8 @@ final class Notifier {
             scheduleBG()
             let work = Task { @MainActor in
                 await Store.shared.load(background: true)
-                task.setTaskCompleted(success: true)
+                await Notifier.shared.flush()
+                task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }

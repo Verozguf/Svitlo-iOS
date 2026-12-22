@@ -325,7 +325,7 @@ struct UpdateCard: View {
                             Text(n).font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
                                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                         }
-                        if let u = URL(string: i.url ?? AppUpdate.releases) {
+                        if let u = AppUpdate.link(i.url) {
                             Link(destination: u) {
                                 Text("Скачати .ipa").font(AppFont.manrope(16, .bold)).foregroundColor(.white)
                                     .frame(maxWidth: .infinity).frame(height: 48)
@@ -349,6 +349,12 @@ enum AppUpdate {
     struct Info: Decodable { var version: String; var notes: String?; var url: String? }
     static let releases = "https://github.com/Verozguf/Svitlo-iOS/releases/latest"
     static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
+
+    /// лише сторінка нашого репозиторію на GitHub: посилання із сервера не має вести деінде
+    static func link(_ s: String?) -> URL? {
+        if let s, let u = URL(string: s), u.scheme == "https", u.host == "github.com", u.path.lowercased().hasPrefix("/verozguf/svitlo-ios/") { return u }
+        return URL(string: releases)
+    }
 
     /// a новіша за b? «1.0.4.10» > «1.0.4.9»
     static func newer(_ a: String, than b: String) -> Bool {
