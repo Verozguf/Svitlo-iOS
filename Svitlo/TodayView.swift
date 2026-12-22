@@ -57,13 +57,15 @@ struct TodayView: View {
                 }
                 .padding(.top, 16).padding(.bottom, 6)
                 DayNotes(m: m, today: store.selDay == 1 ? map[K.key(now)] : nil)
+                let over = Sched.overnight(m, next: map[K.key(K.addDays(d, 1))])
                 let nm = store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1
                 VStack(spacing: 0) {
                     ForEach(Array(P.enumerated()), id: \.offset) { i, x in
                         let isNow = nm >= x[0] && nm < x[1]
                         let prevNow = i > 0 && nm >= P[i - 1][0] && nm < P[i - 1][1]
                         PeriodRow(a: x[0], b: x[1], off: x[2] == 1, isNow: isNow, past: nm >= x[1],
-                                  left: isNow ? x[1] - nm : nil, line: !isNow && !prevNow)
+                                  left: isNow ? x[1] - nm + (i == P.count - 1 ? over ?? 0 : 0) : nil, line: !isNow && !prevNow,
+                                  over: i == P.count - 1 ? over : nil)
                             .rise(i, tick: store.animTick)
                             .accessibilityElement(children: .combine)
                     }
@@ -168,6 +170,7 @@ struct PeriodRow: View {
     let past: Bool
     let left: Int?
     let line: Bool
+    var over: Int? = nil      // триває й після півночі: до котрої хвилини наступного дня
 
     var body: some View {
         HStack(spacing: 12) {
@@ -186,6 +189,11 @@ struct PeriodRow: View {
                             .foregroundColor(Theme.bg).padding(.horizontal, 7)
                             .background(Theme.ink, in: RoundedRectangle(cornerRadius: 6))
                     }
+                }
+                if let over {
+                    Text(over >= 1440 ? "і весь наступний день" : "і далі, до " + fm(over) + " наступного дня")
+                        .font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 4)

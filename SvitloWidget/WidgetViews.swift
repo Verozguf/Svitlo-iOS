@@ -30,6 +30,12 @@ struct QState {
     }
 
     var label: String { none ? "Немає зв'язку" : v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає" }
+    /// дотик до віджета відкриває в програмі саме цей графік
+    var url: URL? {
+        var c = URLComponents(string: "svitlo://open")
+        c?.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "name", value: name)]
+        return c?.url
+    }
     var who: String { (name.isEmpty ? "" : name + " · ") + "черга " + q }
     var whoShort: String { (name.isEmpty ? "" : name + " · ") + q }
 
@@ -62,6 +68,7 @@ struct Entry: TimelineEntry {
     let items: [QState]
     var sel = 0          // який графік показує малий віджет (перемикається кнопкою)
     var key = ""         // ключ збереженого вибору для цього набору черг
+    var url: URL? { (items.indices.contains(sel) ? items[sel] : items.first)?.url }
 }
 
 /// Записи на кожну зміну стану і кожні 5 хв на 6 год: колір, відлік і позначка «зараз» оновлюються самі, навіть без інтернету

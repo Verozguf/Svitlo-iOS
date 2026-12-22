@@ -129,6 +129,29 @@ final class Notifier {
         }
     }
 
+    /// що відкрити після дотику (графік і день) і коли сповіщення спрацює: nextTriggerDate() для інтервалу
+    /// щоразу рахує від «зараз», тож справжній час зберігаємо самі
+    static func info(_ p: String, _ day: String, _ at: Date) -> [String: Any] {
+        ["p": p, "d": day, "at": at.timeIntervalSince1970]
+    }
+
+    struct Planned: Equatable { let at: Date; let title: String; let count: Int }
+    /// Найближче із запланованих: з того, що справді передано iOS, а не з розрахунку
+    func planned() async -> Planned? {
+        await chain?.value
+        let now = Date()
+        var best: (Date, String)? = nil, n = 0
+        for r in await c.pendingNotificationRequests() {
+            guard r.identifier.hasPrefix("lead-") || r.identifier.hasPrefix("flip-"),
+                  let s = r.content.userInfo["at"] as? Double else { continue }
+            let t = Date(timeIntervalSince1970: s)
+            if t <= now { continue }
+            n += 1
+            if best == nil || t < best!.0 { best = (t, r.content.title) }
+        }
+        return best.map { Planned(at: $0.0, title: $0.1, count: n) }
+    }
+
     /// дочекатися, поки сповіщення справді передано iOS (інакше у фоні програму приспали б раніше)
     func flush() async { await chain?.value }
 
@@ -168,6 +191,7 @@ final class Notifier {
                     n.body = "Через " + (dt >= 60 ? durM(dt) : "\(dt) хв") + " світла не буде до " + endText(o[1], next: map[K.key(K.addDays(K.at(k, 0), 1))]) + ". Встигніть зарядити пристрої."
                     n.sound = Notifier.switchSound
                     n.threadIdentifier = "lead-" + p.q
+                    n.userInfo = Notifier.info(p.id, k, fire)
                     let trig = Notifier.trigger(fire)
                     out.append(UNNotificationRequest(identifier: "lead-\(p.id)-\(k)-\(o[0])", content: n, trigger: trig))
                     count += 1
@@ -199,6 +223,7 @@ final class Notifier {
                 let n = UNMutableNotificationContent()
                 n.sound = Notifier.switchSound
                 n.threadIdentifier = "flip-" + p.q
+                n.userInfo = Notifier.info(p.id, K.key(ch.t), ch.t)
                 if ch.v == 1 {
                     n.title = label(p) + ": світло вимкнули"
                     if let a = after, a.v == 0 {
@@ -232,6 +257,7 @@ final class Notifier {
                 let list = o.isEmpty ? "відключень немає" : "без світла " + o.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
                 let n = UNMutableNotificationContent()
                 n.sound = .default
+                n.userInfo = ["p": p.id, "d": date]
                 var id = ""
                 if sb[k] == nil && date == tmr && N.tmr {
                     n.title = label(p) + ": графік на завтра"; n.body = "Завтра " + list + "."; id = "tmr-" + p.q + "-" + date
@@ -293,5 +319,14 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         done([.banner, .list, .sound])
+    }
+
+    /// Торкнулися сповіщення — одразу той графік і той день, про які воно
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        let r = response.notification.request
+        let id = r.identifier, p = r.content.userInfo["p"] as? String, d = r.content.userInfo["d"] as? String
+        Task { @MainActor in AppLinks.openNotif(id: id, profile: p, day: d, Store.shared) }
+        done()
     }
 }

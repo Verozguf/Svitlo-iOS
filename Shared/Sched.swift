@@ -97,6 +97,13 @@ enum Sched {
         return out
     }
 
+    /// Останній проміжок дня триває й після півночі: скільки хвилин наступного дня (1440 — увесь день).
+    /// nil — опівночі стан змінюється або графіка на наступний день ще немає.
+    static func overnight(_ m: DayM, next: DayM?) -> Int? {
+        guard let next, let a = periods(m).last, let b = periods(next).first, a[2] == b[2] else { return nil }
+        return b[1]
+    }
+
     // MARK: порівняння графіків
 
     /// Відключення за порядком, без порожніх; ті, що торкаються, — разом

@@ -24,6 +24,7 @@ struct NotifView: View {
             Mute(t: "Програма надішле повідомлення, навіть коли вона закрита.")
                 .padding(.bottom, 14)
             state
+            if !off { NotifHealth() }
 
             Card {
                 Mute(t: "Попереджати перед відключенням").padding(.bottom, 4)
@@ -163,6 +164,7 @@ struct NotifView: View {
             Card {
                 Text("Сповіщення заборонено.").font(AppFont.manrope(16, .extraBold))
                 Mute(t: "Відкрийте Параметри iPhone → Сповіщення → Світло і дозвольте їх.")
+                OpenSettings().padding(.top, 10)
             }
         default:
             if store.S.notif.on && store.notifStatus == 1 {
@@ -230,6 +232,62 @@ struct NotifView: View {
                 .padding(.top, 10)
             }
         }
+    }
+}
+
+struct OpenSettings: View {
+    var body: some View {
+        Button { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } } label: {
+            Text("Відкрити Параметри").font(AppFont.manrope(15, .bold)).foregroundColor(.white)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.b))
+        }
+        .buttonStyle(Press())
+    }
+}
+
+/// Чи справді дійдуть сповіщення: яке найближче і чи дозволено оновлення у фоні
+struct NotifHealth: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
+    @State private var next: Notifier.Planned? = nil
+    @State private var bg = UIApplication.shared.backgroundRefreshStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let next {
+                Mute(t: NotifHealth.text(next, Date()))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .padding(.top, 6)
+                    .accessibilityIdentifier("nextNotif")
+            }
+            if bg != .available {
+                Card {
+                    Text("Оновлення у фоні вимкнено").font(AppFont.manrope(16, .extraBold))
+                    Mute(t: "Тому програма не дізнається про зміну графіка, поки ви її не відкриєте. Увімкніть «Оновлення вмісту» для «Світла» в Параметрах. У режимі економії заряду iPhone вимикає його сам.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    OpenSettings().padding(.top, 10)
+                }
+                .padding(.top, 12)
+            }
+        }
+        .task(id: store.S.notif) { await refresh() }
+        .onChange(of: phase) { p in if p == .active { Task { await refresh() } } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.backgroundRefreshStatusDidChangeNotification)) { _ in
+            bg = UIApplication.shared.backgroundRefreshStatus
+        }
+    }
+
+    private func refresh() async {
+        bg = UIApplication.shared.backgroundRefreshStatus
+        next = await Notifier.shared.planned()
+    }
+
+    static func text(_ p: Notifier.Planned, _ now: Date) -> String {
+        let d = K.dayDiff(p.at, now)
+        return "Найближче: " + (d == 0 ? "сьогодні" : d == 1 ? "завтра" : K.dm(p.at)) + " о " + K.tm(p.at) + ". " + p.title
+            + (p.count > 1 ? ". Усього заплановано: \(p.count)." : ".")
     }
 }
 

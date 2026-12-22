@@ -355,6 +355,14 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Підняти графік на одне місце: порядок однаковий угорі, у свайпі й на іконці, а перший — «дім» для датчика
+    func moveUp(_ id: String) {
+        guard let i = S.profiles.firstIndex(where: { $0.id == id }), i > 0 else { return }
+        S.profiles.swapAt(i, i - 1)
+        save()
+        Notifier.shared.reschedule(self)
+    }
+
     func deleteProfile(_ id: String) {
         let list = S.profiles, active = S.active
         S.profiles.removeAll { $0.id == id }

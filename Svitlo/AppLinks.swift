@@ -36,6 +36,33 @@ enum AppLinks {
         store.scrollTopTick += 1
     }
 
+    /// Дотик до сповіщення: «power…» — вкладка «Вдома», решта — графік і день, про які воно
+    static func openNotif(id: String, profile: String?, day: String?, _ store: Store) {
+        guard store.setup else { return }
+        if id.hasPrefix("power") {
+            store.show(store.power != nil ? "power" : "today")
+            store.scrollTopTick += 1
+            return
+        }
+        if id.hasPrefix("sign-") { store.show("notif"); return }
+        if let profile, store.S.profiles.contains(where: { $0.id == profile }) { store.selectProfile(profile) }
+        store.selDay = day == K.key(K.addDays(Date(), 1)) ? 1 : 0
+        store.show("today")
+        store.scrollTopTick += 1
+    }
+
+    /// Дотик до віджета: svitlo://open?q=3.1&name=Дім — той самий графік, якщо він є в «Моїх графіках»
+    static func openQueue(_ q: String, _ name: String, _ store: Store) {
+        guard store.setup else { return }
+        let same = store.S.profiles.filter { $0.q == q }
+        if let p = same.first(where: { $0.id == store.S.active }) ?? same.first(where: { $0.name == name }) ?? same.first {
+            store.selectProfile(p.id)
+        }
+        store.selDay = 0
+        store.show("today")
+        store.scrollTopTick += 1
+    }
+
     /// Посилання для рідних: відкриває програму й пропонує додати графік
     static func shareURL(_ p: Profile) -> URL? {
         var c = URLComponents(string: SITE + "/add")
@@ -50,6 +77,11 @@ enum AppLinks {
     /// svitlo://add?q=…&name=…  або  https://…/add?q=…&name=…
     static func handleURL(_ url: URL, _ store: Store) {
         let c = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        if url.scheme == "svitlo", url.host == "open" {
+            let v = { (k: String) -> String in c?.queryItems?.first(where: { $0.name == k })?.value ?? "" }
+            openQueue(v("q"), v("name"), store)
+            return
+        }
         let isAdd = url.host == "add" || url.path == "/add"
         guard isAdd, let q = c?.queryItems?.first(where: { $0.name == "q" })?.value, QS.contains(q) else { return }
         // посилання може прийти від будь-кого: прибираємо перенесення рядків та інші невидимі символи

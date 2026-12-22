@@ -57,26 +57,59 @@ struct ProfilesView: View {
                     }) { Text("Перевірити адресу") }
                 }
 
-                H3(t: "Усі черги сьогодні")
-                VStack(spacing: 0) {
-                    ForEach(Array(QS.enumerated()), id: \.element) { i, q in
-                        let s = store.statusLine(q, now)
-                        HStack(spacing: 10) {
-                            Text(q).font(AppFont.unbounded(16, .medium)).frame(width: 48, alignment: .leading)
-                            Bar(m: store.dayMap(q)[tk], size: .sm, showNow: true)
-                            Text((s.v == 1 ? "немає" : s.v == 0 ? "є" : "—") + (s.at.isEmpty ? "" : " до " + s.at.replacingOccurrences(of: "о ", with: "")))
-                                .font(AppFont.manrope(14, .bold))
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 109, alignment: .trailing)
-                        }
-                        .padding(.vertical, 7)
-                        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
-                        .rise(i + store.S.profiles.count + 2, tick: enter, step: 0.035)
-                    }
-                }
+                AllQueues(now: now, enter: enter)
             }
         }
         .onAppear { enter += 1 }
+    }
+}
+
+/// Усі 12 черг одним списком: сьогодні (стан зараз) або завтра (скільки без світла); свої — жирніше
+struct AllQueues: View {
+    @EnvironmentObject var store: Store
+    let now: Date
+    let enter: Int
+    @State private var day = 0
+
+    var body: some View {
+        let k = K.key(K.addDays(now, day))
+        VStack(alignment: .leading, spacing: 0) {
+            H3(t: "Усі черги")
+            Seg(items: [(0, "Сьогодні"), (1, "Завтра")], sel: $day) { _ in store.animTick += 1 }
+                .padding(.bottom, 10)
+            if day == 1 && !QS.contains(where: { store.dayMap($0)[k] != nil }) {
+                Mute(t: "Графік на завтра ще не опубліковано.").padding(.vertical, 8)
+            } else {
+                ForEach(Array(QS.enumerated()), id: \.element) { i, q in
+                    row(q, k).rise(i + store.S.profiles.count + 2, tick: enter, step: 0.035)
+                }
+            }
+        }
+    }
+
+    private func row(_ q: String, _ k: String) -> some View {
+        let m = store.dayMap(q)[k]
+        let mine = store.S.profiles.contains(where: { $0.q == q })
+        return HStack(spacing: 10) {
+            Text(q).font(AppFont.unbounded(16, mine ? .bold : .medium)).frame(width: 48, alignment: .leading)
+            Bar(m: m, size: .sm, showNow: day == 0)
+            Text(note(q, m)).font(AppFont.manrope(14, mine ? .extraBold : .bold))
+                .multilineTextAlignment(.trailing)
+                .frame(width: 109, alignment: .trailing)
+        }
+        .padding(.vertical, 7)
+        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+
+    private func note(_ q: String, _ m: DayM?) -> String {
+        if day == 1 {
+            guard let m else { return "—" }
+            let t = Sched.total(m.off)
+            return t == 0 ? "світло є" : "без світла " + durM(t)
+        }
+        let s = store.statusLine(q, now)
+        let st = s.v == 1 ? "немає" : s.v == 0 ? "є" : "—"
+        return st + (s.at.isEmpty ? "" : " до " + s.at.replacingOccurrences(of: "о ", with: ""))
     }
 }
 
@@ -117,6 +150,16 @@ struct ProfCard: View {
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
                 }
                 .accessibilityLabel("Черга")
+                if store.S.profiles.first?.id != p.id {
+                    Button { Haptic.tap(); withAnimation(EASE) { store.moveUp(p.id) } } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.ink)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.card2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(Press())
+                    .accessibilityLabel("Перемістити вище")
+                    .accessibilityIdentifier("moveUp")
+                }
             }
             HStack(spacing: 8) {
                 Dot(v: s.v)

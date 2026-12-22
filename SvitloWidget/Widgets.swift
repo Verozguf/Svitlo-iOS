@@ -106,7 +106,7 @@ func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: Stri
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "svitlo.one", intent: PickQueue.self, provider: Provider()) { e in
-            WidgetRoot(e: e)
+            WidgetRoot(e: e).widgetURL(e.url)
         }
         .configurationDisplayName("Світло")
         .description("Стан світла, відлік і графік на день. Черги — у «Змінити віджет»: середній покаже два графіки, великий — до чотирьох, а на малому їх перемикає кнопка.")
