@@ -8,7 +8,10 @@ struct Status { let v: Int; let at: String; let txt: String; let next: Change? }
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var S: Saved
+    @Published var S: Saved { didSet { memo = [:] } }
+    /// графіки черг, уже розібрані з документа: екран питає їх щохвилини, а Live Activity й списки — ще частіше
+    private var memo: [String: (map: [String: DayM], track: Track)] = [:]
+    @Published var seenTomorrow = UserDefaults.standard.dictionary(forKey: "seenTomorrow") as? [String: String] ?? [:]
     @Published var setup: Bool
     @Published var loadErr: String? = nil
     @Published var loading = false
@@ -24,6 +27,8 @@ final class Store: ObservableObject {
     @Published var ob: String? = nil         // "first" | "add" | nil
     @Published var obFind = false
     @Published var scrollTopTick = 0
+    @Published var clock = 0                 // +1, коли годинник телефона перевели
+    @Published var heroHidden = false        // верхній блок за екраном: сніг і гірлянду не малюємо
     @Published var notifStatus: Int = 0      // 0 не питали, 1 дозволено, 2 заборонено
     /// розетка Tapo вдома (сервер, /api/power); nil — не налаштовано
     @Published var power: Power? = nil
@@ -36,7 +41,11 @@ final class Store: ObservableObject {
     /// коли востаннє пробували оновити (вдало чи ні) — щоб без мережі не смикати сервер кожні 15 с
     var triedAt: Double = 0
     /// мс від останньої спроби або успіху
-    var sinceLoad: Double { Date().timeIntervalSince1970 * 1000 - max(S.fetchedAt, triedAt) }
+    /// від'ємне — годинник телефона перевели назад: вважаємо, що пора оновитися, інакше графік застиг би
+    var sinceLoad: Double {
+        let d = Date().timeIntervalSince1970 * 1000 - max(S.fetchedAt, triedAt)
+        return d < 0 ? .infinity : d
+    }
     private var unlockObs: NSObjectProtocol? = nil
 
     /// Запасна копія у файлі без шифрування до розблокування (графіки й налаштування — не секрет).
@@ -97,14 +106,20 @@ final class Store: ObservableObject {
         if locked { return }   // справжні дані ще не прочитано — не затираємо їх порожніми
         var x = S
         if !setup { x.profiles = []; x.active = nil }
-        if let d = try? JSONEncoder().encode(x) {
-            UserDefaults.standard.set(d, forKey: K_SAVE)
+        // кодування й запис — у фоновій черзі (по порядку), щоб перемикання графіка не чекало на диск
+        let key = K_SAVE, snap = x
+        Store.io.async {
+            guard let d = try? JSONEncoder().encode(snap) else { return }
+            UserDefaults.standard.set(d, forKey: key)
             let u = Store.backupURL
             try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? d.write(to: u, options: [.atomic, .noFileProtection])
         }
         AppLinks.updateShortcuts(self)
     }
+    nonisolated private static let io = DispatchQueue(label: "svitlo.save", qos: .userInitiated)
+    /// дочекатися запису: перед тим, як iOS приспить програму
+    nonisolated static func flushSave() { io.sync {} }
 
     var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles.first ?? Profile(id: "", name: "", q: "3.1") }
     func pname(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name }
@@ -113,7 +128,31 @@ final class Store: ObservableObject {
 
     // MARK: графік
 
-    func dayMap(_ q: String) -> [String: DayM] { Sched.dayMap(S.data, q) }
+    private func plan(_ q: String) -> (map: [String: DayM], track: Track) {
+        if let p = memo[q] { return p }
+        let m = Sched.dayMap(S.data, q), p = (map: m, track: Track(m))
+        memo[q] = p
+        return p
+    }
+    func dayMap(_ q: String) -> [String: DayM] { plan(q).map }
+    func track(_ q: String) -> Track { plan(q).track }
+
+    /// Завтрашній графік черги одним рядком (дата + години); nil — ще не опубліковано
+    func tomorrowKey(_ q: String) -> String? {
+        let k = K.key(K.addDays(Date(), 1))
+        guard let m = dayMap(q)[k] else { return nil }
+        return k + " " + Sched.hours(Sched.merged(m.off))
+    }
+    /// Чи є завтрашній графік, якого ще не бачили на вкладці «Завтра»
+    func tomorrowIsNew(_ q: String) -> Bool {
+        guard let k = tomorrowKey(q) else { return false }
+        return seenTomorrow[q] != k
+    }
+    func markTomorrowSeen(_ q: String) {
+        guard let k = tomorrowKey(q), seenTomorrow[q] != k else { return }
+        seenTomorrow[q] = k
+        UserDefaults.standard.set(seenTomorrow, forKey: "seenTomorrow")
+    }
 
     /// Звідки взято графік черги q на день dk — для підпису під смугою дня
     func sourceLabel(_ q: String, _ dk: String) -> String? {
@@ -127,16 +166,17 @@ final class Store: ObservableObject {
         else { t = "Pixel-Svitla (дописи Хмельницькобленерго)" }
         if D.via == "stale" { t += " · збережений, джерела зараз мовчать" }
         if loadErr != nil { t += " · збережений на телефоні" }
+        // 16.12 і 19.12.2026: сервер розпізнав завтрашній графік із сьогоднішньою датою
+        if part.guessed == "redated", dk == K.key(K.addDays(Date(), 1)) {
+            t += ". Обленерго опублікувало його із сьогоднішньою датою, але схоже, що він на завтра"
+        }
         return "Джерело: " + t
     }
-    func valAt(_ map: [String: DayM], _ t: Date) -> Int { Sched.valAt(map, t) }
-    func nextChange(_ map: [String: DayM], _ now: Date) -> Change? { Sched.nextChange(map, now) }
-    func prevChange(_ map: [String: DayM], _ now: Date) -> Date { Sched.prevChange(map, now) }
     func periods(_ m: DayM) -> [[Int]] { Sched.periods(m) }
 
     func statusLine(_ q: String, _ now: Date = Date()) -> Status {
-        let mp = dayMap(q), v = valAt(mp, now)
-        let n = v == -1 ? nil : nextChange(mp, now)
+        let tr = track(q), v = tr.v(now)
+        let n = v == -1 ? nil : tr.next(now)
         var at = ""
         if let n, n.v != -1 { at = (K.dayDiff(n.t, now) > 0 ? "завтра о " : "о ") + K.tm(n.t) }
         let base = v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає"
@@ -158,11 +198,16 @@ final class Store: ObservableObject {
 
     // MARK: завантаження
 
-    func load(background: Bool = false) async {
-        if loading || locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
+    func load(background: Bool = false, force: Bool = false) async {
+        if locked { return }   // до першого розблокування не чіпаємо ні дані, ні сповіщення
+        // попереднє оновлення ще йде — чекаємо, але не довше хвилини: 20–21.12 один запит «завис»
+        // (програму приспали посеред оновлення), і програма пів доби не оновлювала графік
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        if loading && !force && abs(nowMs - triedAt) < 60_000 { return }   // «Оновити зараз» (force) — завжди
         loading = true
-        triedAt = Date().timeIntervalSince1970 * 1000
-        defer { loading = false }
+        triedAt = nowMs
+        let gen = triedAt
+        defer { if triedAt == gen { loading = false } }
         do {
             if let demo = Store.demoDoc() {
                 S.data = demo; loadErr = nil; S.fetchedAt = Date().timeIntervalSince1970 * 1000
@@ -170,6 +215,7 @@ final class Store: ObservableObject {
                 return
             }
             let j = try await Sched.fetch()
+            if triedAt != gen { return }   // тим часом почалося новіше оновлення: не затираємо його старішою відповіддю
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
             loadErr = nil
@@ -193,7 +239,9 @@ final class Store: ObservableObject {
                 }
             }
         } catch {
-            loadErr = "помилка мережі"
+            if triedAt != gen { return }
+            // iOS забрала час у фоні — це не «помилка мережі»
+            if !Task.isCancelled { loadErr = "помилка мережі" }
         }
         keepHist()
         save()
@@ -215,15 +263,16 @@ final class Store: ObservableObject {
             }
             S.hist[date] = o
         }
-        let old = K.key(K.addDays(Date(), -35))
+        let old = K.key(K.addDays(Date(), -8))   // «Вчора» і вкладка «Вдома» (7 днів)
         for k in S.hist.keys where k < old { S.hist[k] = nil }
     }
 
     func loadHist(force: Bool = false) async {
         let now = Date().timeIntervalSince1970 * 1000
-        if !force && now - S.histAt < 30 * 60000 { return }
-        guard let url = URL(string: SITE + "/api/history?days=14") else { return }
-        guard let res = try? await URLSession.shared.data(from: url),
+        if locked { return }
+        if !force && abs(now - S.histAt) < 30 * 60000 { return }
+        guard let url = URL(string: SITE + "/api/history?days=8") else { return }
+        guard let res = try? await Net.priv.data(from: url),
               (res.1 as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
         let tk = K.key(Date())
@@ -319,6 +368,15 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Підняти графік на одне місце: порядок однаковий угорі, у свайпі й на іконці, а перший — «дім» для датчика
+    func moveUp(_ id: String) {
+        guard let i = S.profiles.firstIndex(where: { $0.id == id }), i > 0 else { return }
+        S.profiles.swapAt(i, i - 1)
+        save()
+        Notifier.shared.reschedule(self)
+        Live.sync(self)   // «дім» тепер інший: стан удома на екрані блокування — лише для нього
+    }
+
     func deleteProfile(_ id: String) {
         let list = S.profiles, active = S.active
         S.profiles.removeAll { $0.id == id }
@@ -340,7 +398,7 @@ final class Store: ObservableObject {
         for (i, w) in [(0, "Сьогодні"), (1, "Завтра")] {
             let d = K.addDays(t, i)
             guard let m = map[K.key(d)] else { L.append("\(w): графік ще не опубліковано"); continue }
-            let off = m.off.sorted { $0[0] < $1[0] }
+            let off = Sched.merged(m.off)
             let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
             L.append(""); L.append("\(w), \(K.dm(d)):")
             if off.isEmpty { L.append("відключень немає ✅") }

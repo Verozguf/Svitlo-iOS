@@ -24,6 +24,7 @@ struct NotifView: View {
             Mute(t: "Програма надішле повідомлення, навіть коли вона закрита.")
                 .padding(.bottom, 14)
             state
+            if !off { NotifHealth() }
 
             Card {
                 Mute(t: "Попереджати перед відключенням").padding(.bottom, 4)
@@ -89,14 +90,14 @@ struct NotifView: View {
             Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням.", size: 13)
                 .padding(.top, 14)
 
-            H3(t: "Віджет на екран iPhone")
-            WidgetCard()
+            Fold(t: "Як додати віджет") { WidgetCard() }
 
-            H3(t: "Пункт керування")
-            Card {
+            Fold(t: "Як додати в Пункт керування") {
+              Card {
                 Mute(t: "Стан світла й час наступної зміни одним свайпом, не відкриваючи програму. Потрібна iOS 18 або новіша.").padding(.bottom, 8)
                 Text("1. Відкрийте Пункт керування і торкніться «+» вгорі ліворуч.\n2. «Додати елемент керування» → знайдіть «Світло».\n3. Виберіть чергу й назву.")
                     .font(AppFont.manrope(15, .bold)).fixedSize(horizontal: false, vertical: true)
+              }
             }
 
             PowerCard(canNotify: !off)
@@ -163,6 +164,7 @@ struct NotifView: View {
             Card {
                 Text("Сповіщення заборонено.").font(AppFont.manrope(16, .extraBold))
                 Mute(t: "Відкрийте Параметри iPhone → Сповіщення → Світло і дозвольте їх.")
+                OpenSettings().padding(.top, 10)
             }
         default:
             if store.S.notif.on && store.notifStatus == 1 {
@@ -230,6 +232,62 @@ struct NotifView: View {
                 .padding(.top, 10)
             }
         }
+    }
+}
+
+struct OpenSettings: View {
+    var body: some View {
+        Button { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } } label: {
+            Text("Відкрити Параметри").font(AppFont.manrope(15, .bold)).foregroundColor(.white)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.b))
+        }
+        .buttonStyle(Press())
+    }
+}
+
+/// Чи справді дійдуть сповіщення: яке найближче і чи дозволено оновлення у фоні
+struct NotifHealth: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
+    @State private var next: Notifier.Planned? = nil
+    @State private var bg = UIApplication.shared.backgroundRefreshStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let next {
+                Mute(t: NotifHealth.text(next, Date()))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .padding(.top, 6)
+                    .accessibilityIdentifier("nextNotif")
+            }
+            if bg != .available {
+                Card {
+                    Text("Оновлення у фоні вимкнено").font(AppFont.manrope(16, .extraBold))
+                    Mute(t: "Тому програма не дізнається про зміну графіка, поки ви її не відкриєте. Увімкніть «Оновлення вмісту» для «Світла» в Параметрах. У режимі економії заряду iPhone вимикає його сам.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    OpenSettings().padding(.top, 10)
+                }
+                .padding(.top, 12)
+            }
+        }
+        .task(id: store.S.notif) { await refresh() }
+        .onChange(of: phase) { p in if p == .active { Task { await refresh() } } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.backgroundRefreshStatusDidChangeNotification)) { _ in
+            bg = UIApplication.shared.backgroundRefreshStatus
+        }
+    }
+
+    private func refresh() async {
+        bg = UIApplication.shared.backgroundRefreshStatus
+        next = await Notifier.shared.planned()
+    }
+
+    static func text(_ p: Notifier.Planned, _ now: Date) -> String {
+        let d = K.dayDiff(p.at, now)
+        return "Найближче: " + (d == 0 ? "сьогодні" : d == 1 ? "завтра" : K.dm(p.at)) + " о " + K.tm(p.at) + ". " + p.title
+            + (p.count > 1 ? ". Усього заплановано: \(p.count)." : ".")
     }
 }
 
@@ -325,7 +383,7 @@ struct UpdateCard: View {
                             Text(n).font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
                                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                         }
-                        if let u = URL(string: i.url ?? AppUpdate.releases) {
+                        if let u = AppUpdate.link(i.url) {
                             Link(destination: u) {
                                 Text("Скачати .ipa").font(AppFont.manrope(16, .bold)).foregroundColor(.white)
                                     .frame(maxWidth: .infinity).frame(height: 48)
@@ -349,6 +407,12 @@ enum AppUpdate {
     struct Info: Decodable { var version: String; var notes: String?; var url: String? }
     static let releases = "https://github.com/Verozguf/Svitlo-iOS/releases/latest"
     static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
+
+    /// лише сторінка нашого репозиторію на GitHub: посилання із сервера не має вести деінде
+    static func link(_ s: String?) -> URL? {
+        if let s, let u = URL(string: s), u.scheme == "https", u.host == "github.com", u.path.lowercased().hasPrefix("/verozguf/svitlo-ios/") { return u }
+        return URL(string: releases)
+    }
 
     /// a новіша за b? «1.0.4.10» > «1.0.4.9»
     static func newer(_ a: String, than b: String) -> Bool {

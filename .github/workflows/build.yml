@@ -1,4 +1,5 @@
 name: iOS
+run-name: "${{ inputs.only && format('Частково: {0}', inputs.only) || 'iOS' }}"
 
 # Збирає програму для iPhone без підпису (.ipa). Підписує її AltStore вашим Apple ID під час встановлення.
 # Хвилини macOS на GitHub рахуються в 10 разів дорожче, тому збірка — лише на main або вручну.
@@ -8,6 +9,12 @@ on:
       runner:
         description: "Mac для збірки (якщо macos-15 довго в черзі — macos-15-intel)"
         default: macos-15-intel
+      only:
+        description: "Лише ці тести, напр. SvitloUITests/SwipeTests/testCountdownKeepsTicking (порожньо — усі)"
+        default: ""
+      times:
+        description: "Скільки разів повторити кожен тест"
+        default: "1"
   push:
     branches: [main]
     paths-ignore: ['**.md']
@@ -30,6 +37,9 @@ jobs:
           fetch-depth: 2
 
       - name: XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1        # без оновлення самого brew: воно займало до 7 хв
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: brew install xcodegen
 
       - name: Проєкт Xcode
@@ -38,18 +48,41 @@ jobs:
       - name: Автоперевірка в симуляторі (свайпи, вкладки)
         env:
           GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only }}
+          TIMES: ${{ inputs.times || '1' }}
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];xs=[x for k in d for x in d[k] if 'iOS' in k];m=next((x for x in xs if x['name']=='iPhone 16'),None) or next(x for x in xs if x['name'].startswith('iPhone'));print(m['udid'])")
           echo "Симулятор: $UDID"
           echo "UDID=$UDID" >> $GITHUB_ENV
           # Злиття в main: якщо той самий код щойно пройшов перевірку на гілці, не повторюємо (економія хвилин).
           if [ "$GITHUB_EVENT_NAME" = push ] && P=$(git rev-parse -q --verify HEAD^2) && [ "$(git rev-parse HEAD^{tree})" = "$(git rev-parse $P^{tree})" ]; then
-            OK=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$P&status=success" --jq '.total_count' || echo 0)
+            OK=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$P&status=success" --jq '[.workflow_runs[]|select(.display_title|startswith("Частково")|not)]|length' || echo 0)
             if [ "${OK:-0}" -gt 0 ]; then echo "Цей код уже перевірено на гілці ($P) — пропускаю."; exit 0; fi
           fi
-          if ! xcodebuild test -project Svitlo.xcodeproj -scheme Svitlo -destination "id=$UDID" \
-               -resultBundlePath ui.xcresult > test.log 2>&1; then
+          ARGS=()
+          if [ -n "$ONLY" ]; then for t in $ONLY; do ARGS+=("-only-testing:$t"); done; fi
+          if [ "$TIMES" != 1 ]; then ARGS+=(-test-iterations "$TIMES"); fi
+          # що робить головний потік програми: якщо тест «не дочекався» її, видно, чи вона зависла, чи загальмував симулятор
+          mkdir -p samples
+          # лише в часткових запусках: у повному це зайве навантаження на симулятор
+          ( [ -n "$ONLY" ] || exit 0
+            while sleep 12; do
+              PID=$(pgrep -x Svitlo | head -1) || true
+              if [ -n "$PID" ]; then sample "$PID" 1 -file "samples/$(date +%H%M%S)-$PID.txt" >/dev/null 2>&1 || true
+              else : > "samples/$(date +%H%M%S)-none.txt"; fi
+            done ) & WATCH=$!
+          CODE=0
+          xcodebuild test -project Svitlo.xcodeproj -scheme Svitlo -destination "id=$UDID" ${ARGS[@]+"${ARGS[@]}"} \
+               -resultBundlePath ui.xcresult > test.log 2>&1 || CODE=$?
+          kill $WATCH 2>/dev/null || true
+          if [ $CODE != 0 ]; then
             grep -E "error|failed|XCTAssert|Test Case .* failed" test.log | head -60
+            echo "== перебіг тесту, що не пройшов"
+            grep -E "Test Case .* failed" -B45 test.log | head -160
+            echo "== збої програми"
+            ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i svitlo || echo "немає"
+            echo "== головний потік програми"
+            for f in $(ls samples | tail -30); do echo "-- $f"; grep -m1 -A14 "Call graph" "samples/$f" | cut -c1-170 || true; done
             tail -40 test.log
             exit 1
           fi

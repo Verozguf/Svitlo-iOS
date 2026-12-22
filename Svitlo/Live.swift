@@ -54,10 +54,10 @@ enum Live {
             }
             return nil
         }
-        let p = store.cur, map = store.dayMap(p.q), now = Date()
-        let v = Sched.valAt(map, now)
-        let n = v == -1 ? nil : Sched.nextChange(map, now)
-        var state = SvitloAttributes.ContentState(v: v, since: Sched.prevChange(map, now), until: n?.t,
+        let p = store.cur, tr = store.track(p.q), now = Date()
+        let v = tr.v(now)
+        let n = v == -1 ? nil : tr.next(now)
+        var state = SvitloAttributes.ContentState(v: v, since: tr.prev(now), until: n?.t,
                                                   nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now), winter: isWinter(now))
         // датчик удома — лише для першого графіка (дім)
         if p.id == store.S.profiles.first?.id, let pw = store.power, let on = pw.on, let since = pw.since {

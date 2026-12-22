@@ -55,7 +55,7 @@ struct Root: View {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { refreshing = true }
         Task {
             let t0 = Date()
-            await store.load()
+            await store.load(force: true)
             await store.loadHist(force: true)
             // щоб значок не блимнув, крутиться щонайменше 0,8 с
             let left = 0.8 - Date().timeIntervalSince(t0)
@@ -102,7 +102,7 @@ struct Root: View {
                             PullObserver(onPull: { y in onPull(y) }, onRelease: { y in onRelease(y) }, onSwipe: { d in
                                 guard store.view == "today", store.S.profiles.count > 1 else { return }
                                 if store.stepProfile(d) { Haptic.select() } else { Haptic.edge() }
-                            }).frame(height: 1)
+                            }, onHeroHidden: { h in store.heroHidden = h }).frame(height: 1)
                         }
                         .offset(y: -max(0, pull))
                     }
@@ -162,13 +162,29 @@ struct Root: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
-                if phase == .active && store.sinceLoad > 120_000 { await store.load() }
+                // стан питаємо в UIApplication: phase у цьому довгому циклі може лишитися таким, як був під час запуску
+                guard UIApplication.shared.applicationState == .active else { continue }
+                if store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }
+        .modifier(ClockWatch())
         .onChange(of: phase) { p in
             if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
-            if p == .background { Notifier.scheduleBG(); Live.sync(store) }
+            if p == .background { Notifier.scheduleBG(); Live.sync(store); Store.flushSave() }
+        }
+    }
+}
+
+/// Годинник телефона перевели: екрани перерахувати, а сповіщення передати iOS заново
+/// (вони відлічують час від моменту передачі)
+struct ClockWatch: ViewModifier {
+    @EnvironmentObject var store: Store
+    func body(content: Content) -> some View {
+        content.onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange).receive(on: DispatchQueue.main)) { _ in
+            store.clock += 1
+            Notifier.shared.resend(store)
+            Live.sync(store)
         }
     }
 }
@@ -199,8 +215,8 @@ struct StatusShade: View {
     @EnvironmentObject var store: Store
     let height: CGFloat
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            let v = store.valAt(store.dayMap(store.cur.q), ctx.date)
+        TimelineView(Beat(60)) { ctx in
+            let v = store.track(store.cur.q).v(ctx.date.live)
             Theme.heroBG(v)
                 .frame(height: height)
                 .animation(.easeInOut(duration: 0.5), value: v)

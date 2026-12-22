@@ -212,7 +212,7 @@ final class AddrFinder: ObservableObject {
     func get<T: Decodable>(_ path: String, _ t: T.Type) async throws -> T {
         if let d = AddrFinder.cache[path] { return try JSONDecoder().decode(T.self, from: d) }
         guard let url = URL(string: SITE + "/api/addr/" + path) else { throw URLError(.badURL) }
-        let (d, r) = try await URLSession.shared.data(from: url)
+        let (d, r) = try await Net.priv.data(from: url)
         guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let v = try JSONDecoder().decode(T.self, from: d)
         AddrFinder.cache[path] = d
@@ -248,21 +248,31 @@ final class AddrFinder: ObservableObject {
 
     func pickStreet(_ s: Named) async {
         st = s; busy = "Завантажую будинки…"; err = nil
-        do { houses = try await get("houses?stid=\(s.id)", [String].self) }
-        catch { err = "Не вдалося отримати список будинків. Спробуйте ще раз." }
+        do {
+            let l = try await get("houses?stid=\(s.id)", [String].self)
+            if st?.id != s.id { return }   // тим часом вибрали іншу вулицю
+            houses = l
+        } catch {
+            if st?.id != s.id { return }
+            err = "Не вдалося отримати список будинків. Спробуйте ще раз."
+        }
         busy = nil
     }
+
+    private func same(_ s: Named, _ h: String) -> Bool { st?.id == s.id && house == h }
 
     struct QA: Codable { let queues: [String]? }
     func pickHouse(_ h: String) async -> String? {
         guard let s = st else { return nil }
         house = h; hq = h; res = nil; busy = "Шукаю чергу…"; err = nil
-        defer { busy = nil }
+        defer { if same(s, h) { busy = nil } }
         do {
             let r = try await get("queue?stid=\(s.id)&house=" + enc(h), QA.self)
+            guard same(s, h) else { return nil }   // тим часом вибрали інший будинок
             res = r.queues ?? []
             return res?.first
         } catch {
+            guard same(s, h) else { return nil }
             err = "Сайт обленерго зараз не відповідає. Спробуйте пізніше або виберіть чергу вручну."
             return nil
         }
@@ -288,7 +298,7 @@ struct AddrView: View {
                 list(af.sl) { s in af.set = s; af.err = nil }
             } else if let s = af.set {
                 lbl("Населений пункт", first: true)
-                pick(s.text) { af.set = nil; af.st = nil; af.houses = nil; af.house = nil; af.res = nil; af.tq = ""; af.hq = "" }
+                pick(s.text) { af.set = nil; af.st = nil; af.houses = nil; af.house = nil; af.res = nil; af.busy = nil; af.tq = ""; af.hq = "" }
             }
             if af.set != nil && af.st == nil {
                 lbl("Вулиця")
@@ -296,7 +306,7 @@ struct AddrView: View {
                 list(af.tl) { s in Task { await af.pickStreet(s) } }
             } else if let st = af.st {
                 lbl("Вулиця")
-                pick(st.text) { af.st = nil; af.houses = nil; af.house = nil; af.hq = ""; af.res = nil; af.err = nil }
+                pick(st.text) { af.busy = nil; af.st = nil; af.houses = nil; af.house = nil; af.hq = ""; af.res = nil; af.err = nil }
             }
             if af.st != nil, let hs = af.houses {
                 lbl("Будинок")

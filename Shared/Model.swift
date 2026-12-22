@@ -6,7 +6,7 @@ let SITE = "https://svitlo.svitlo-hm.workers.dev"
 // MARK: - Київський час (як KD/KN/unK на сайті)
 
 enum K {
-    static let tz = TimeZone(identifier: "Europe/Kyiv") ?? .current
+    static let tz = TimeZone(identifier: "Europe/Kyiv") ?? TimeZone(identifier: "Europe/Kiev") ?? .current   // стара iOS знає лише стару назву
     static let cal: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = tz
@@ -21,11 +21,11 @@ enum K {
         cal.dateComponents([.year, .month, .day, .hour, .minute, .second, .weekday], from: d)
     }
     static func key(_ d: Date) -> String {
-        let p = parts(d)
-        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+        let p = cal.dateComponents([.year, .month, .day], from: d)
+        return "\(p.year ?? 0)-\(pad(p.month ?? 0))-\(pad(p.day ?? 0))"
     }
     static func minute(_ d: Date) -> Int {
-        let p = parts(d)
+        let p = cal.dateComponents([.hour, .minute], from: d)
         return (p.hour ?? 0) * 60 + (p.minute ?? 0)
     }
     static func minuteF(_ d: Date) -> Double {
@@ -49,10 +49,7 @@ enum K {
     static func dayDiff(_ a: Date, _ b: Date) -> Int {
         cal.dateComponents([.day], from: day0(b), to: day0(a)).day ?? 0
     }
-    static func tm(_ d: Date) -> String {
-        let p = parts(d)
-        return String(format: "%02d:%02d", p.hour ?? 0, p.minute ?? 0)
-    }
+    static func tm(_ d: Date) -> String { fm(minute(d)) }
     static func fdate(_ d: Date) -> String {
         let p = parts(d)
         return "\(WD[(p.weekday ?? 1) - 1]), \(p.day ?? 0) \(MN[(p.month ?? 1) - 1])"
@@ -64,7 +61,7 @@ enum K {
     static func dn(_ d: Date) -> String { DN[(parts(d).weekday ?? 1) - 1] }
 }
 
-func pad(_ n: Int) -> String { String(format: "%02d", n) }
+func pad(_ n: Int) -> String { n >= 0 && n < 10 ? "0\(n)" : "\(n)" }
 func toMin(_ s: String) -> Int {
     let p = s.split(separator: ":")
     return (Int(p.first ?? "0") ?? 0) * 60 + (p.count > 1 ? Int(p[1]) ?? 0 : 0)
@@ -136,8 +133,9 @@ struct DayPart: Codable {
     var queues: [String: QPart]?
     var attention: Attention?
     var source: String?      // «hoe.com.ua» — день узято із сайту обленерго
+    var guessed: String?     // «redated» — обленерго підписало завтрашній графік сьогоднішньою датою
 
-    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source }
+    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source, guessed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try? c.decodeIfPresent(String.self, forKey: .date)
@@ -145,6 +143,7 @@ struct DayPart: Codable {
         queues = (try? c.decodeIfPresent([String: Maybe<QPart>].self, forKey: .queues))?.compactMapValues(\.v)
         attention = try? c.decodeIfPresent(Attention.self, forKey: .attention)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
+        guessed = try? c.decodeIfPresent(String.self, forKey: .guessed)
     }
 }
 
@@ -210,12 +209,6 @@ struct Profile: Codable, Identifiable, Equatable {
     var on: Bool = true
 }
 
-struct LogEntry: Codable, Equatable {
-    var s: Double          // мс від 1970, як на сайті
-    var e: Double?
-    var q: String?
-}
-
 struct Quiet: Codable, Equatable {
     var on = false
     var from = 1380
@@ -250,7 +243,6 @@ struct NotifS: Codable, Equatable {
 struct Saved: Codable {
     var profiles: [Profile] = []
     var active: String? = nil
-    var log: [LogEntry] = []
     var hist: [String: [String: [[Int]]]] = [:]
     var histAt: Double = 0
     var data: Doc? = nil
@@ -259,12 +251,11 @@ struct Saved: Codable {
     var theme = "auto"
 
     init() {}
-    enum CodingKeys: String, CodingKey { case profiles, active, log, hist, histAt, data, fetchedAt, notif, theme }
+    enum CodingKeys: String, CodingKey { case profiles, active, hist, histAt, data, fetchedAt, notif, theme }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         profiles = (try? c.decode([Profile].self, forKey: .profiles)) ?? []
         active = try? c.decodeIfPresent(String.self, forKey: .active)
-        log = (try? c.decode([LogEntry].self, forKey: .log)) ?? []
         hist = (try? c.decode([String: [String: [[Int]]]].self, forKey: .hist)) ?? [:]
         histAt = (try? c.decode(Double.self, forKey: .histAt)) ?? 0
         data = try? c.decodeIfPresent(Doc.self, forKey: .data)

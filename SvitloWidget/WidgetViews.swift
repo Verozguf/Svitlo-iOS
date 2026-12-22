@@ -17,19 +17,31 @@ struct QState {
     var at: Date = Date()
     var stale = false
     var none = false           // ні мережі, ні збереженого графіка
+    var got: Date? = nil       // коли графік справді взято з мережі (для «↻ 12:43»)
     var home: String? = nil    // датчик удома (перший графік, лише з кодом у налаштуваннях віджета)
 
     static func at(_ doc: Doc?, q: String, name: String, _ t: Date, stale: Bool) -> QState {
         let map = Sched.dayMap(doc, q)
-        let v = Sched.valAt(map, t)
+        return at(map, Track(map), q: q, name: name, t, stale: stale, none: doc == nil)
+    }
+
+    /// те саме, коли графік уже розібрано: у розкладі віджета десятки моментів для однієї черги
+    static func at(_ map: [String: DayM], _ tr: Track, q: String, name: String, _ t: Date, stale: Bool, none: Bool) -> QState {
+        let v = tr.v(t)
         let srt: ([[Int]]?) -> [[Int]]? = { $0?.sorted { $0[0] < $1[0] } }
-        return QState(name: name, q: q, v: v, since: Sched.prevChange(map, t),
-                      next: v == -1 ? nil : Sched.nextChange(map, t),
+        return QState(name: name, q: q, v: v, since: tr.prev(t),
+                      next: v == -1 ? nil : tr.next(t),
                       today: srt(map[K.key(t)]?.off), tomorrow: srt(map[K.key(K.addDays(t, 1))]?.off),
-                      at: t, stale: stale, none: doc == nil)
+                      at: t, stale: stale, none: none)
     }
 
     var label: String { none ? "Немає зв'язку" : v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає" }
+    /// дотик до віджета відкриває в програмі саме цей графік
+    var url: URL? {
+        var c = URLComponents(string: "svitlo://open")
+        c?.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "name", value: name)]
+        return c?.url
+    }
     var who: String { (name.isEmpty ? "" : name + " · ") + "черга " + q }
     var whoShort: String { (name.isEmpty ? "" : name + " · ") + q }
 
@@ -62,9 +74,9 @@ struct Entry: TimelineEntry {
     let items: [QState]
     var sel = 0          // який графік показує малий віджет (перемикається кнопкою)
     var key = ""         // ключ збереженого вибору для цього набору черг
+    var url: URL? { (items.indices.contains(sel) ? items[sel] : items.first)?.url }
 }
 
-/// Записи на кожну зміну стану і кожні 5 хв на 6 год: колір, відлік і позначка «зараз» оновлюються самі, навіть без інтернету
 /// Ключ і поточний вибір графіка для набору черг віджета
 func widgetSel(_ qs: [(String, String)]) -> (Int, String) {
     let key = "wsel." + qs.map { $0.0 + "=" + $0.1 }.joined(separator: "|")
@@ -101,6 +113,7 @@ struct RefreshWidget: AppIntent {
         // той самий кеш, що й у loadDoc() віджета (цей файл збирається і в програму, тож без loadDoc)
         if let d = try? await Sched.fetch(), let data = try? JSONEncoder().encode(d) {
             UserDefaults.standard.set(data, forKey: "widget.doc")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "widget.at")
         }
         return .result()
     }
@@ -144,19 +157,33 @@ struct RefreshChip: View {
     }
 }
 
-func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil) -> Timeline<Entry> {
+/// Записи на кожну зміну стану, кожні 5 хв на 2 год і далі кожні 10 хв до 6 год: колір, відлік і позначка «зараз»
+/// оновлюються самі, навіть без інтернету. iOS малює всі записи наперед, тож зайвих не робимо.
+/// steps: false — лише зміни стану (рядок над годинником відліку не має).
+func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil, got: Date? = nil, steps: Bool = true) -> Timeline<Entry> {
     let (sel, key) = widgetSel(qs)
     let now = Date()
-    var points: [Date] = [now]
-    for (q, _) in qs {
-        for c in Sched.changes(Sched.dayMap(doc, q), from: now, limit: 8) { points.append(c.t); points.append(c.t.addingTimeInterval(1)) }
+    let plans = qs.map { x -> (q: String, name: String, map: [String: DayM], tr: Track) in
+        let m = Sched.dayMap(doc, x.0)
+        return (q: x.0, name: x.1, map: m, tr: Track(m))
     }
-    let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
-    for i in 1...72 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
+    var points: [Date] = [now]
+    for p in plans { points += p.tr.ch.filter { $0.t > now }.prefix(8).map(\.t) }
+    if steps {
+        let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
+        for i in 1...72 where i <= 24 || i % 2 == 0 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
+    }
+    if home != nil { points.append(now.addingTimeInterval(2 * 3600)) }   // мить, коли стан удома вже застарів
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
     let entries = ts.map { t -> Entry in
-        var items = qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }
-        if !items.isEmpty { items[0].home = home }
+        var items: [QState] = []
+        for p in plans {
+            var x = QState.at(p.map, p.tr, q: p.q, name: p.name, t, stale: stale, none: doc == nil)
+            x.got = got
+            items.append(x)
+        }
+        // стан удома — з мережі: якщо iOS понад 2 год не дала віджету оновитися, не показуємо застаріле як правду
+        if !items.isEmpty && t.timeIntervalSince(now) < 2 * 3600 { items[0].home = home }
         return Entry(date: t, items: items, sel: sel, key: key)
     }
     // з датчиком оновлюємося частіше: стан удома приходить лише з мережі
@@ -308,7 +335,7 @@ struct SingleView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1)
-                        if !small, #available(iOS 17.0, *) { RefreshChip(at: s.at, color: th.sub) }
+                        if !small, #available(iOS 17.0, *) { RefreshChip(at: s.got ?? s.at, color: th.sub) }
                     }
                     .padding(.trailing, small ? 26 : 0)
                     Text(s.label).font(.system(size: small ? 21 : large ? 30 : 24, weight: .heavy)).foregroundColor(th.ink)
@@ -406,17 +433,26 @@ struct MultiView: View {
     var body: some View {
         if large {
             VStack(spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileView(s: s, row: true, w: w) }
+                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileLink(s: s) { TileView(s: s, row: true, w: w) } }
                 WTicks(color: Pal.neutral.sub, w: w - 20).padding(.horizontal, 10).padding(.top, -4)
                 if let s0 = items.first {
-                    if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.at, color: Pal.neutral.sub) } }
+                    if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.got ?? s0.at, color: Pal.neutral.sub) } }
                 }
             }
         } else {
             HStack(spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileView(s: s, row: false, w: (w - 8) / 2) }
+                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileLink(s: s) { TileView(s: s, row: false, w: (w - 8) / 2) } }
             }
         }
+    }
+}
+
+/// плитка віджета на кілька графіків: дотик відкриває саме її графік
+struct TileLink<C: View>: View {
+    let s: QState
+    @ViewBuilder let content: () -> C
+    var body: some View {
+        if let u = s.url { Link(destination: u, label: content) } else { content() }
     }
 }
 
@@ -449,13 +485,21 @@ struct TileView: View {
             }
             Spacer(minLength: 2)
             if let today = s.today {
-                DayBar(off: today, v: s.v, w: w - 20, H: row ? 11 : 8, nowMin: K.minute(s.at), seed: wseed(s.at) + s.q.unicodeScalars.reduce(0) { $0 + Int($1.value) })
+                if !row { Text(rest(today)).font(.system(size: 11, weight: .bold)).foregroundColor(th.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.bottom, 2) }
+                DayBar(off: today, v: s.v, w: w - 20, H: row ? 11 : 12, nowMin: K.minute(s.at), seed: wseed(s.at) + s.q.unicodeScalars.reduce(0) { $0 + Int($1.value) })
             }
         }
         .padding(.top, 9).padding(.horizontal, 10).padding(.bottom, 8)
         .frame(width: w, alignment: .topLeading)
         .frame(maxHeight: .infinity)
         .background(th.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// відключення, що ще попереду сьогодні: «19:19–23:19»
+    private func rest(_ today: [[Int]]) -> String {
+        let nm = K.minute(s.at)
+        let L = today.filter { $0[1] > nm }
+        return L.isEmpty ? "далі без відключень" : "без світла " + ranges(Array(L.prefix(2))) + (L.count > 2 ? "…" : "")
     }
 }
 
@@ -474,7 +518,7 @@ struct DayBar: View {
         // тонований / прозорий початковий екран (iOS 18): кольорів немає, тож світло — напівпрозоре, відключення — суцільне
         let acc = rm != .fullColor
         let snowOn = SNOW && !acc
-        let k = min(1, H / 12), O: CGFloat = snowOn ? (4 * k).rounded() : 0
+        let k = min(1, H / 12), O: CGFloat = snowOn ? (6 * k).rounded() : 0   // місце для снігу НАД смугою
         Canvas { cx, size in
             let w = size.width, R = H / 2
             let light: Color = acc ? .white.opacity(0.3) : v == 0 ? .white : Color(hex: 0xffd400)
@@ -495,16 +539,16 @@ struct DayBar: View {
             if snowOn {
                 var rnd = Rnd(seed)
                 let snow = Color.white.opacity(0.96)
-                cx.fill(Path(roundedRect: CGRect(x: 1, y: O - 2 * k, width: w - 2, height: 3.5 * k), cornerRadius: 1.75 * k), with: .color(snow))
+                cx.fill(Path(roundedRect: CGRect(x: 2, y: O - 1.5 * k, width: w - 4, height: 2 * k), cornerRadius: k), with: .color(snow))
                 var x: CGFloat = 3
                 while x < w - 4 {
                     let r = (1.8 + rnd.next() * 2.4) * k
                     if x + r > w - 3 { break }
-                    cx.fill(Path(ellipseIn: CGRect(x: x, y: O - 1 - r, width: 2 * r, height: 2 * r * 0.8 + 1)), with: .color(snow))
+                    cx.fill(Path(ellipseIn: CGRect(x: x, y: O + 0.5 - 1.4 * r, width: 2 * r, height: 1.4 * r)), with: .color(snow))
                     x += r * (1.2 + rnd.next() * 1.6)
                 }
                 if k >= 1 {
-                    for _ in 0..<Int((w / 45).rounded()) {
+                    for _ in 0..<Int((w / 90).rounded()) {
                         let ix = 8 + rnd.next() * (w - 16), il = 2 + rnd.next() * 3
                         var p = Path()
                         p.move(to: CGPoint(x: ix - 1.3, y: O + 1.5)); p.addLine(to: CGPoint(x: ix + 1.3, y: O + 1.5))

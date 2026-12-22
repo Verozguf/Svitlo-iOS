@@ -12,6 +12,8 @@ final class Notifier {
 
     private let c = UNUserNotificationCenter.current()
     private var chain: Task<Void, Never>? = nil
+    private var given: [String: String] = [:]   // що вже передано iOS: те саме вдруге не передаємо…
+    private var givenAt = Date.distantPast      // …але раз на годину — все заново, про всяк випадок
     var status: UNAuthorizationStatus = .notDetermined
 
     func refreshStatus() async -> UNAuthorizationStatus {
@@ -41,7 +43,7 @@ final class Notifier {
     func disable(_ store: Store) {
         store.S.notif.on = false
         store.save()
-        c.removeAllPendingNotificationRequests()
+        reschedule(store)   // прибирає всі сповіщення про світло, навіть щойно додані; нагадування про підпис лишаються
         store.toast("Сповіщення вимкнено")
     }
 
@@ -124,10 +126,52 @@ final class Notifier {
             let pend = await c.pendingNotificationRequests()
             let stale = pend.map(\.identifier).filter { ($0.hasPrefix("lead-") || $0.hasPrefix("flip-")) && !keep.contains($0) }
             if !stale.isEmpty { c.removePendingNotificationRequests(withIdentifiers: stale) }
+            given = given.filter { keep.contains($0.key) }   // прибране доведеться додати знову
             guard store.setup, N.on else { return }
-            for r in reqs { try? await c.add(r) }
+            if abs(Date().timeIntervalSince(givenAt)) > 3600 { given = [:]; givenAt = Date() }
+            let there = Set(pend.map(\.identifier))
+            for r in reqs {
+                let sig = Notifier.sig(r)
+                if there.contains(r.identifier) && given[r.identifier] == sig { continue }
+                do { try await c.add(r); given[r.identifier] = sig } catch { given[r.identifier] = nil }
+            }
         }
     }
+
+    /// передати iOS усі сповіщення заново (годинник перевели)
+    func resend(_ store: Store) { givenAt = .distantPast; reschedule(store) }
+
+    /// усе, що видно в сповіщенні, і час: якщо не змінилося, передавати iOS удруге не треба
+    static func sig(_ r: UNNotificationRequest) -> String {
+        let at = r.content.userInfo["at"] as? Double ?? 0
+        return "\(Int(at))|" + r.content.title + "|" + r.content.body
+    }
+
+    /// що відкрити після дотику (графік і день) і коли сповіщення спрацює: nextTriggerDate() для інтервалу
+    /// щоразу рахує від «зараз», тож справжній час зберігаємо самі
+    static func info(_ p: String, _ day: String, _ at: Date) -> [String: Any] {
+        ["p": p, "d": day, "at": at.timeIntervalSince1970]
+    }
+
+    struct Planned: Equatable { let at: Date; let title: String; let count: Int }
+    /// Найближче із запланованих: з того, що справді передано iOS, а не з розрахунку
+    func planned() async -> Planned? {
+        await chain?.value
+        let now = Date()
+        var best: (Date, String)? = nil, n = 0
+        for r in await c.pendingNotificationRequests() {
+            guard r.identifier.hasPrefix("lead-") || r.identifier.hasPrefix("flip-"),
+                  let s = r.content.userInfo["at"] as? Double else { continue }
+            let t = Date(timeIntervalSince1970: s)
+            if t <= now { continue }
+            n += 1
+            if best == nil || t < best!.0 { best = (t, r.content.title) }
+        }
+        return best.map { Planned(at: $0.0, title: $0.1, count: n) }
+    }
+
+    /// дочекатися, поки сповіщення справді передано iOS (інакше у фоні програму приспали б раніше)
+    func flush() async { await chain?.value }
 
     /// iOS тримає не більше 64 запланованих сповіщень і решту мовчки відкидає.
     /// Лишаємо 60 найближчих (ще 2 місця — нагадування про підпис).
@@ -162,9 +206,10 @@ final class Notifier {
                     let dt = Int((start.timeIntervalSince(fire) / 60).rounded())
                     let n = UNMutableNotificationContent()
                     n.title = label(p) + ": відключення о " + fm(o[0])
-                    n.body = "Через " + (dt >= 60 ? "\(dt / 60) год \(dt % 60) хв" : "\(dt) хв") + " світла не буде до " + fm(o[1] >= 1440 ? 1440 : o[1]) + ". Встигніть зарядити пристрої."
+                    n.body = "Через " + (dt >= 60 ? durM(dt) : "\(dt) хв") + " світла не буде до " + endText(o[1], next: map[K.key(K.addDays(K.at(k, 0), 1))]) + ". Встигніть зарядити пристрої."
                     n.sound = Notifier.switchSound
                     n.threadIdentifier = "lead-" + p.q
+                    n.userInfo = Notifier.info(p.id, k, fire)
                     let trig = Notifier.trigger(fire)
                     out.append(UNNotificationRequest(identifier: "lead-\(p.id)-\(k)-\(o[0])", content: n, trigger: trig))
                     count += 1
@@ -175,6 +220,13 @@ final class Notifier {
         return out
     }
 
+    /// кінець відключення; якщо воно триває й після півночі — справжній кінець наступного дня
+    private func endText(_ e: Int, next: DayM?) -> String {
+        if e < 1440 { return fm(e) }
+        if let n = next, let f = Sched.merged(n.off).first, f[0] == 0 { return f[1] >= 1440 ? "кінця завтрашнього дня" : fm(f[1]) + " (завтра)" }
+        return "24:00"
+    }
+
     /// Сповіщення в момент зміни: «світло вимкнули — дадуть о 20:00», «світло дали — наступне відключення о 22:00»
     func buildFlips(_ store: Store) -> [UNNotificationRequest] {
         let N = store.S.notif
@@ -182,13 +234,14 @@ final class Notifier {
         var out: [UNNotificationRequest] = []
         let now = Date()
         for p in store.S.profiles where p.on {
-            let map = store.dayMap(p.q)
-            for ch in Sched.changes(map, from: now, limit: 8) where ch.v != -1 {
+            let tr = store.track(p.q)
+            for ch in tr.changes(from: now, limit: 8) where ch.v != -1 {
                 if inQuiet(N.quiet, K.minute(ch.t)) { continue }
-                let after = Sched.nextChange(map, ch.t.addingTimeInterval(1))
+                let after = tr.next(ch.t)
                 let n = UNMutableNotificationContent()
                 n.sound = Notifier.switchSound
                 n.threadIdentifier = "flip-" + p.q
+                n.userInfo = Notifier.info(p.id, K.key(ch.t), ch.t)
                 if ch.v == 1 {
                     n.title = label(p) + ": світло вимкнули"
                     if let a = after, a.v == 0 {
@@ -222,12 +275,14 @@ final class Notifier {
                 let list = o.isEmpty ? "відключень немає" : "без світла " + o.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
                 let n = UNMutableNotificationContent()
                 n.sound = .default
+                n.userInfo = ["p": p.id, "d": date]
                 var id = ""
                 if sb[k] == nil && date == tmr && N.tmr {
                     n.title = label(p) + ": графік на завтра"; n.body = "Завтра " + list + "."; id = "tmr-" + p.q + "-" + date
                 } else if let b = sb[k], b.sig != v.sig && N.chg {
                     n.title = label(p) + ": графік змінено"
                     n.body = (date == today ? "Сьогодні" : date == tmr ? "Завтра" : date) + " " + list + "."
+                        + " Було: " + (b.off.isEmpty ? "без відключень" : Sched.hours(b.off)) + "."
                     id = "chg-" + p.q + "-" + date
                 } else { continue }
                 var trig: UNNotificationTrigger? = nil
@@ -262,7 +317,9 @@ final class Notifier {
             scheduleBG()
             let work = Task { @MainActor in
                 await Store.shared.load(background: true)
-                task.setTaskCompleted(success: true)
+                await Notifier.shared.flush()
+                Store.flushSave()
+                task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }
@@ -281,5 +338,14 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         done([.banner, .list, .sound])
+    }
+
+    /// Торкнулися сповіщення — одразу той графік і той день, про які воно
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        let r = response.notification.request
+        let id = r.identifier, p = r.content.userInfo["p"] as? String, d = r.content.userInfo["d"] as? String
+        Task { @MainActor in AppLinks.openNotif(id: id, profile: p, day: d, Store.shared) }
+        done()
     }
 }

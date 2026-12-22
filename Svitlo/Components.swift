@@ -6,6 +6,41 @@ import UIKit
 let EASE = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)
 func spring(_ d: Double = 0.45) -> Animation { .spring(response: d, dampingFraction: 0.68) }
 
+/// Годинник для екранів: б'є рівно на початку хвилини (або секунди). Світло за графіком змінюється лише
+/// на рівних хвилинах, тож усе перемикається вчасно й разом, а не щосекунди про всяк випадок.
+/// on: false — завмирає (наприклад, коли блок за екраном).
+struct Beat: TimelineSchedule {
+    let step: TimeInterval
+    let on: Bool
+    init(_ step: TimeInterval, on: Bool = true) { self.step = step; self.on = on }
+
+    struct Entries: Sequence, IteratorProtocol {
+        var t: TimeInterval
+        let step: TimeInterval
+        let on: Bool
+        var done = false
+        mutating func next() -> Date? {
+            if done { return nil }
+            let d = Date(timeIntervalSince1970: t)
+            t += step
+            done = !on
+            return d
+        }
+    }
+    func entries(from start: Date, mode: TimelineScheduleMode) -> Entries {
+        Entries(t: (start.timeIntervalSince1970 / step).rounded(.down) * step, step: step, on: on)
+    }
+}
+
+extension Date {
+    /// Час для екрана. TimelineView після повернення в програму може ще раз віддати старий момент — беремо справжній;
+    /// якщо ж він на мить випередив годинник (будильник рівно на початку хвилини) — його
+    var live: Date {
+        let d = Date()
+        return self > d && timeIntervalSince(d) < 1 ? self : d
+    }
+}
+
 // MARK: - Смужка доби
 
 enum BarSize { case hero, big, sm, normal
@@ -62,13 +97,13 @@ struct Bar: View {
             }
             .overlay(alignment: .topLeading) {
                 if showNow, m != nil {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    TimelineView(Beat(60)) { ctx in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color(hex: 0x111111))
                             .frame(width: 4, height: size.h + 4)
                             .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 2))
-                            .offset(x: CGFloat(K.minute(ctx.date)) / 1440 * w - 2, y: -2)
-                            .animation(.easeInOut(duration: 0.6), value: K.minute(ctx.date))
+                            .offset(x: CGFloat(K.minute(ctx.date.live)) / 1440 * w - 2, y: -2)
+                            .animation(.easeInOut(duration: 0.6), value: K.minute(ctx.date.live))
                     }
                 }
             }
@@ -130,6 +165,7 @@ struct Stripes: View {
 struct Seg<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var sel: T
+    var dot: T? = nil      // крапка «нове» на цьому пункті
     var onChange: ((T) -> Void)? = nil
     @Namespace private var ns
 
@@ -148,6 +184,9 @@ struct Seg<T: Hashable>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if dot == it.0 { Circle().fill(Theme.y).frame(width: 9, height: 9).padding(7) }
+                        }
                         .background {
                             if sel == it.0 {
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -158,6 +197,7 @@ struct Seg<T: Hashable>: View {
                         }
                 }
                 .buttonStyle(Press())
+                .accessibilityLabel(dot == it.0 ? it.1 + ", новий графік" : it.1)
             }
         }
         .padding(4)
@@ -301,6 +341,30 @@ struct H2: View {
 struct H3: View {
     let t: String
     var body: some View { Text(t).font(AppFont.unbounded(18)).padding(.top, 26).padding(.bottom, 10) }
+}
+/// Розділ, який розгортають дотиком: довгі інструкції не заважають гортати налаштування
+struct Fold<C: View>: View {
+    let t: String
+    @ViewBuilder let content: () -> C
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { Haptic.tap(); withAnimation(EASE) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text(t).font(AppFont.unbounded(18)).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .foregroundColor(Theme.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Згорнути" : "Розгорнути")
+            if open { content().padding(.top, 6).transition(.opacity) }
+        }
+        .padding(.top, 16)
+    }
 }
 struct Mute: View {
     let t: String

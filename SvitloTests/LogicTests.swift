@@ -1,5 +1,7 @@
 import XCTest
+import SwiftUI
 import UserNotifications
+import WidgetKit
 @testable import Svitlo
 
 /// Модульні тести розрахунків: графік, стан, зміни, сповіщення, тиша, північ.
@@ -133,6 +135,7 @@ final class LogicTests: XCTestCase {
 
     /// якщо UserDefaults порожні (наприклад, до першого розблокування), дані читаються з запасного файлу
     func testBackupFileRestores() throws {
+        Store.flushSave()   // програма сама могла щойно поставити запис у чергу
         var saved = Saved()
         saved.profiles = [Profile(id: "x", name: "Батьки", q: "4.2")]
         let data = try JSONEncoder().encode(saved)
@@ -237,5 +240,223 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(AppUpdate.newer("1.0.4.2", than: "1.0.4.2"))
         XCTAssertFalse(AppUpdate.newer("1.0.4", than: "1.0.4.0"))
         XCTAssertFalse(AppUpdate.newer("1.0.3.9", than: "1.0.4.0"))
+    }
+
+    /// Завтрашній графік, який обленерго підписало сьогоднішньою датою: примітка лише на завтра
+    func testRedatedNote() throws {
+        let t = K.key(Date()), tm = K.key(K.addDays(Date(), 1))
+        let j = #"{"via":"pixel","today":{"date":"\#(t)","sourceStatus":"live","guessed":"redated","queues":{"3.1":{"outages":[]}}},"tomorrow":{"date":"\#(tm)","sourceStatus":"live","guessed":"redated","queues":{"3.1":{"outages":[]}}}}"#
+        let s = Store()
+        s.S.data = try JSONDecoder().decode(Doc.self, from: Data(j.utf8))
+        XCTAssertEqual(s.sourceLabel("3.1", tm)?.contains("із сьогоднішньою датою"), true)
+        XCTAssertEqual(s.sourceLabel("3.1", t)?.contains("із сьогоднішньою датою"), false)
+    }
+
+    func testScheduleDiff() {
+        XCTAssertEqual(Sched.minus([[600, 840]], [[660, 720]]), [[600, 660], [720, 840]])
+        XCTAssertEqual(Sched.diffText(was: [[1080, 1200]], off: [[840, 960]]), "Додали відключення 14:00–16:00, прибрали 18:00–20:00")
+        XCTAssertEqual(Sched.diffText(was: [[600, 720]], off: [[600, 780]]), "Додали відключення 12:00–13:00")
+        XCTAssertEqual(Sched.diffText(was: [[600, 720]], off: []), "Прибрали відключення 10:00–12:00")
+        XCTAssertNil(Sched.diffText(was: [], off: [[600, 720]]), "немає попереднього графіка — нема з чим порівняти")
+        XCTAssertNil(Sched.diffText(was: [[600, 720]], off: [[600, 660], [660, 720]]), "ті самі години, лише розбиті")
+    }
+
+    func testTomorrowText() {
+        XCTAssertEqual(Sched.tomorrowText(today: [[600, 900]], tomorrow: [[1080, 1200]]), "Завтра без світла 2 год, на 3 год менше, ніж сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [], tomorrow: [[0, 90]]), "Завтра без світла 1 год 30 хв, на 1 год 30 хв більше, ніж сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [[0, 60]], tomorrow: [[60, 120]]), "Завтра без світла 1 год, як і сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [[0, 60]], tomorrow: []), "Завтра відключень немає, а сьогодні без світла 1 год")
+    }
+
+    func testTomorrowDot() {
+        let t = K.key(Date()), tm = K.key(K.addDays(Date(), 1))
+        let s = store(doc([t: ["3.1": []], tm: ["3.1": [[600, 720]]]]))
+        s.seenTomorrow = [:]
+        XCTAssertTrue(s.tomorrowIsNew("3.1"))
+        s.markTomorrowSeen("3.1")
+        XCTAssertFalse(s.tomorrowIsNew("3.1"))
+        s.S.data = doc([t: ["3.1": []], tm: ["3.1": [[600, 780]]]])
+        XCTAssertTrue(s.tomorrowIsNew("3.1"), "графік змінився — знову нове")
+        s.S.data = doc([t: ["3.1": []]])
+        XCTAssertFalse(s.tomorrowIsNew("3.1"), "графіка на завтра немає — крапки немає")
+    }
+
+    func testPrevChange() {
+        let map = Sched.dayMap(doc([d1: ["3.1": [[600, 840], [1380, 1440]]], d2: ["3.1": [[0, 120]]]]), "3.1")
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 700)), K.at(d1, 600))
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 903)), K.at(d1, 840))
+        XCTAssertEqual(Sched.prevChange(map, K.at(d2, 60)), K.at(d1, 1380), "відключення через північ — одне")
+        XCTAssertEqual(Sched.prevChange(map, K.at(d1, 60)), K.at(d1, 0), "до цього дня графіка немає")
+    }
+
+    func testPeriodsOverlap() {
+        let p = Sched.periods(DayM(off: [[600, 900], [660, 720]], was: [], shifted: false))
+        XCTAssertEqual(p, [[0, 600, 0], [600, 900, 1], [900, 1440, 0]], "накладання не псує суму годин")
+    }
+
+    func testLinksAreSafe() {
+        XCTAssertEqual(AppLinks.cleanName(" Дім\nчерга\u{7} "), "Дім черга")
+        XCTAssertEqual(AppUpdate.link("https://evil.example/x.ipa")?.host, "github.com")
+        XCTAssertEqual(AppUpdate.link("https://github.com/Verozguf/Svitlo-iOS/releases/tag/v1")?.path, "/Verozguf/Svitlo-iOS/releases/tag/v1")
+    }
+
+    func testClockMovedBack() {
+        let s = store(doc([d1: ["3.1": []]]))
+        s.S.fetchedAt = Date().timeIntervalSince1970 * 1000 + 86_400_000
+        XCTAssertGreaterThan(s.sinceLoad, 120_000, "годинник перевели назад — графік однаково оновлюється")
+    }
+
+    func testPowerKeyStorage() {
+        let old = Secret.powerKey
+        defer { Secret.powerKey = old }
+        Secret.powerKey = "Світло-2026"
+        XCTAssertEqual(Secret.powerKey, "Світло-2026")
+        Secret.powerKey = ""
+        XCTAssertEqual(Secret.powerKey, "")
+        XCTAssertNil(UserDefaults.standard.string(forKey: "powerKey"))
+    }
+
+    func testOvernight() {
+        func d(_ o: [[Int]]) -> DayM { DayM(off: o, was: [], shifted: false) }
+        XCTAssertEqual(Sched.overnight(d([[1320, 1440]]), next: d([[0, 120]])), 120, "без світла через північ")
+        XCTAssertEqual(Sched.overnight(d([[600, 720]]), next: d([[480, 600]])), 480, "світло є до 08:00")
+        XCTAssertNil(Sched.overnight(d([[1320, 1440]]), next: d([[60, 120]])), "опівночі світло дадуть")
+        XCTAssertNil(Sched.overnight(d([[600, 720]]), next: nil), "графіка на завтра немає")
+        XCTAssertEqual(Sched.overnight(d([]), next: d([])), 1440)
+    }
+
+    func testNotifOpensProfileAndDay() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        AppLinks.openNotif(id: "tmr-4.2-x", profile: "b", day: K.key(K.addDays(Date(), 1)), s)
+        XCTAssertEqual(s.S.active, "b"); XCTAssertEqual(s.selDay, 1); XCTAssertEqual(s.view, "today")
+        AppLinks.openNotif(id: "lead-a", profile: "немає", day: nil, s)
+        XCTAssertEqual(s.S.active, "b", "видалений графік не ламає перехід"); XCTAssertEqual(s.selDay, 0)
+    }
+
+    func testWidgetLinkOpensQueue() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        let st = QState(name: "Батьки", q: "4.2", v: 0, since: Date(), next: nil, today: nil, tomorrow: nil)
+        guard let u = st.url else { return XCTFail("немає посилання") }
+        AppLinks.handleURL(u, s)
+        XCTAssertEqual(s.S.active, "b")
+        XCTAssertEqual(s.S.profiles.count, 2, "віджет не додає графіків")
+    }
+
+    func testMoveUp() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        s.moveUp("a"); XCTAssertEqual(s.S.profiles.map(\.id), ["a", "b"])
+        s.moveUp("b"); XCTAssertEqual(s.S.profiles.map(\.id), ["b", "a"])
+        XCTAssertEqual(s.S.active, "a", "вибраний графік не змінився")
+    }
+
+    func testPlannedText() {
+        let now = K.at(d1, 600)
+        XCTAssertEqual(NotifHealth.text(.init(at: K.at(d1, 990), title: "Дім (3.1): відключення о 17:00", count: 5), now),
+                       "Найближче: сьогодні о 16:30. Дім (3.1): відключення о 17:00. Усього заплановано: 5.")
+    }
+
+    func testLeftToday() {
+        let m = DayM(off: [[0, 120], [600, 840], [1020, 1260]], was: [], shifted: false)
+        XCTAssertEqual(Sched.leftOff(m, from: 700), 140 + 240)
+        XCTAssertEqual(Sched.leftText(m, from: 1059), "Сьогодні ще без світла 3 год 21 хв")
+        XCTAssertEqual(Sched.leftText(m, from: 1260), "Сьогодні відключень більше немає")
+        XCTAssertNil(Sched.leftText(m, from: 0), "ще нічого не минуло: число вже є в підсумку")
+        XCTAssertNil(Sched.leftText(DayM(off: [], was: [], shifted: false), from: 700))
+    }
+
+    /// Track (швидкий перелік змін) проти простого перебору похвилинно
+    func testTrackMatchesBruteForce() {
+        var rnd = Rnd(20261222)
+        for _ in 0..<40 {
+            var days: [String: [String: [[Int]]]] = [:]
+            for d in [d1, d2] {
+                var off: [[Int]] = []
+                for _ in 0..<Int(rnd.next() * 5) {
+                    let a = Int(rnd.next() * 48) * 30
+                    off.append([a, min(1440, a + 30 + Int(rnd.next() * 8) * 30)])
+                }
+                days[d] = ["3.1": off]
+            }
+            let map = Sched.dayMap(doc(days), "3.1"), tr = Track(map)
+            for _ in 0..<12 {
+                let t = K.at(d1, Int(rnd.next() * 2879)), v = Sched.valAt(map, t)
+                XCTAssertEqual(tr.v(t), v)
+                var a = t
+                while a > K.at(d1, 0), Sched.valAt(map, a.addingTimeInterval(-60)) == v { a.addTimeInterval(-60) }
+                XCTAssertEqual(tr.prev(t), a)
+                var b = t
+                repeat { b.addTimeInterval(60) } while Sched.valAt(map, b) == v
+                XCTAssertEqual(tr.next(t)?.t, b)
+                XCTAssertEqual(tr.next(t)?.v, Sched.valAt(map, b))
+            }
+        }
+    }
+
+    func testStoreForgetsOldSchedule() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 1)
+        s.S.data = doc([d1: ["3.1": [[900, 960]]]])
+        XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 0, "новий графік — новий розрахунок")
+    }
+
+    func testBeat() {
+        let t = Date(timeIntervalSince1970: 1_800_000_059.7)
+        XCTAssertEqual(Array(Beat(60).entries(from: t, mode: .normal).prefix(2)).map(\.timeIntervalSince1970), [1_800_000_000, 1_800_000_060])
+        XCTAssertEqual(Array(Beat(1, on: false).entries(from: t, mode: .normal)).count, 1, "за екраном відлік стоїть")
+        XCTAssertEqual(CountdownLive.text(Date(timeIntervalSince1970: 3725), Date(timeIntervalSince1970: 0)), "1:02:05")
+    }
+
+    func testWidgetTimeline() {
+        let d = doc([K.key(Date()): ["3.1": [[0, 1440]]], d1: ["3.1": [[0, 120]]]])
+        let L = SvitloTL(d)
+        XCTAssertLessThanOrEqual(L.count, 60, "зайвих записів не робимо")
+        XCTAssertTrue(L.contains { $0.date == K.at(d1, 120) && $0.items[0].v == 0 }, "мить зміни є в розкладі")
+        XCTAssertEqual(L.map(\.date), L.map(\.date).sorted())
+    }
+    private func SvitloTL(_ d: Doc) -> [Entry] { timeline(d, [("3.1", "Дім")], stale: false).entries }
+
+    /// збереження йде у фоновій черзі: останній стан має бути записаний, і саме останній
+    func testSaveKeepsLastState() {
+        Store.flushSave()
+        let ud = UserDefaults.standard, old = ud.data(forKey: "svitlo.v1"), oldFile = try? Data(contentsOf: Store.backupURL)
+        defer {
+            if let old { ud.set(old, forKey: "svitlo.v1") } else { ud.removeObject(forKey: "svitlo.v1") }
+            if let oldFile { try? oldFile.write(to: Store.backupURL) }
+        }
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        for i in 1...20 { s.S.profiles[0].name = "Дім \(i)"; s.save() }
+        Store.flushSave()
+        XCTAssertEqual(Store.readSaved()?.profiles.first?.name, "Дім 20")
+        XCTAssertEqual(Store.readSaved()?.data?.today?.date, d1)
+    }
+
+    func testTapOpensRightSchedule() {
+        let two = [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")]
+        let s = store(doc([d1: ["3.1": [], "4.2": []]]), profiles: two)
+        s.ob = nil
+        AppLinks.openNotif(id: "lead-b-x", profile: "b", day: d1, s)
+        XCTAssertEqual(s.S.active, "b"); XCTAssertEqual(s.selDay, 1); XCTAssertEqual(s.view, "today")
+        AppLinks.openQueue("3.1", "Дім", s)
+        XCTAssertEqual(s.S.active, "a"); XCTAssertEqual(s.selDay, 0)
+        AppLinks.openQueue("6.2", "", s)
+        XCTAssertEqual(s.S.active, "a", "черги немає в «Моїх графіках» — нічого не перемикаємо")
+        Store.flushSave()
+    }
+
+    /// перелік змін відповідає похвилинному стану й для сповіщень «дали / вимкнули»
+    func testFlipsAcrossMidnight() {
+        let s = store(doc([d1: ["3.1": [[1320, 1440]]], d2: ["3.1": [[0, 120]]]]), lead: 0)
+        let F = Notifier.shared.buildLead(s).filter { $0.identifier.hasPrefix("flip-") }
+        XCTAssertEqual(F.filter { $0.content.title.hasSuffix("світло вимкнули") }.count, 1, "опівночі нічого не вимикають удруге")
+        XCTAssertTrue(F.contains { $0.content.title.hasSuffix("світло вимкнули") && $0.content.body.contains("02:00 (4 год)") })
+    }
+
+    /// на сьогодні графіка немає, на завтра є: опівночі не «світло дали», перша зміна — саме відключення
+    func testUnknownThenKnownDay() {
+        let tr = Track(Sched.dayMap(doc([d1: ["3.1": [[600, 840]]]]), "3.1")), now = Date()
+        XCTAssertEqual(tr.v(now), -1)
+        XCTAssertEqual(tr.next(now)?.t, K.at(d1, 600))
+        XCTAssertEqual(tr.changes(from: now, limit: 8).map(\.v), [1, 0, -1])
+        XCTAssertNil(Track(Sched.dayMap(doc([d1: ["3.1": []]]), "3.1")).next(now))
     }
 }
