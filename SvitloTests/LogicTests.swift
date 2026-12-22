@@ -351,4 +351,13 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(NotifHealth.text(.init(at: K.at(d1, 990), title: "Дім (3.1): відключення о 17:00", count: 5), now),
                        "Найближче: сьогодні о 16:30. Дім (3.1): відключення о 17:00. Усього заплановано: 5.")
     }
+
+    func testLeftToday() {
+        let m = DayM(off: [[0, 120], [600, 840], [1020, 1260]], was: [], shifted: false)
+        XCTAssertEqual(Sched.leftOff(m, from: 700), 140 + 240)
+        XCTAssertEqual(Sched.leftText(m, from: 1059), "Сьогодні ще без світла 3 год 21 хв")
+        XCTAssertEqual(Sched.leftText(m, from: 1260), "Сьогодні відключень більше немає")
+        XCTAssertNil(Sched.leftText(m, from: 0), "ще нічого не минуло: число вже є в підсумку")
+        XCTAssertNil(Sched.leftText(DayM(off: [], was: [], shifted: false), from: 700))
+    }
 }

@@ -56,20 +56,10 @@ struct TodayView: View {
                         .accessibilityElement(children: .combine)
                 }
                 .padding(.top, 16).padding(.bottom, 6)
-                DayNotes(m: m, today: store.selDay == 1 ? map[K.key(now)] : nil)
-                let over = Sched.overnight(m, next: map[K.key(K.addDays(d, 1))])
-                let nm = store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1
-                VStack(spacing: 0) {
-                    ForEach(Array(P.enumerated()), id: \.offset) { i, x in
-                        let isNow = nm >= x[0] && nm < x[1]
-                        let prevNow = i > 0 && nm >= P[i - 1][0] && nm < P[i - 1][1]
-                        PeriodRow(a: x[0], b: x[1], off: x[2] == 1, isNow: isNow, past: nm >= x[1],
-                                  left: isNow ? x[1] - nm + (i == P.count - 1 ? over ?? 0 : 0) : nil, line: !isNow && !prevNow,
-                                  over: i == P.count - 1 ? over : nil)
-                            .rise(i, tick: store.animTick)
-                            .accessibilityElement(children: .combine)
-                    }
-                }
+                DayNotes(m: m, today: store.selDay == 1 ? map[K.key(now)] : nil,
+                         left: store.selDay == 0 ? Sched.leftText(m, from: K.minute(now)) : nil)
+                DayList(P: P, nm: store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1, today: store.selDay == 0,
+                        over: Sched.overnight(m, next: map[K.key(K.addDays(d, 1))]))
                 HStack(spacing: 16) {
                     KeyItem(fill: Theme.y, t: "світло є")
                     KeyItem(fill: Theme.b, t: "відключення")
@@ -112,21 +102,87 @@ struct TodayView: View {
 struct DayNotes: View {
     let m: DayM
     let today: DayM?      // є лише на вкладці «Завтра»
+    var left: String? = nil   // скільки ще без світла — лише «Сьогодні»
 
     var body: some View {
         let cmp = today.map { Sched.tomorrowText(today: $0.off, tomorrow: m.off) }
         let diff = Sched.diffText(was: m.was, off: m.off)
         VStack(alignment: .leading, spacing: 4) {
+            if let left { line(left) }
             if let cmp { line(cmp) }
             if let diff { line("Графік змінено. " + diff) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, cmp == nil && diff == nil ? 0 : 6)
+        .padding(.vertical, cmp == nil && diff == nil && left == nil ? 0 : 6)
     }
 
     private func line(_ t: String) -> some View {
         Text(t + ".").font(AppFont.manrope(15, .bold)).foregroundColor(Theme.ink)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Проміжки дня. Окремо від сторінки: так компілятору легше, а минуле сьогодні згорнуто, щоб одразу бачити «зараз»
+struct DayList: View {
+    @EnvironmentObject var store: Store
+    let P: [[Int]]
+    let nm: Int           // хвилина «зараз»; 1440 — день минув, -1 — ще не почався
+    let today: Bool
+    let over: Int?
+    @State private var showPast = false
+
+    private struct Row: Identifiable {
+        let id: Int, a: Int, b: Int
+        let off: Bool, isNow: Bool, line: Bool
+        let left: Int?, over: Int?
+    }
+
+    private var past: Int { today ? P.filter { $0[1] <= nm }.count : 0 }
+
+    private var rows: [Row] {
+        var out: [Row] = []
+        let cut = past >= 2 && !showPast ? past : 0
+        for i in cut..<max(cut, P.count) {
+            let x = P[i]
+            let last = i == P.count - 1
+            let isNow = nm >= x[0] && nm < x[1]
+            let prevNow = i > 0 && nm >= P[i - 1][0] && nm < P[i - 1][1]
+            var left: Int? = nil
+            if isNow { left = x[1] - nm + (last ? (over ?? 0) : 0) }
+            out.append(Row(id: i, a: x[0], b: x[1], off: x[2] == 1, isNow: isNow, line: !isNow && !prevNow, left: left, over: last ? over : nil))
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if past >= 2 { PastToggle(count: past, open: $showPast) }
+            ForEach(rows) { r in
+                PeriodRow(a: r.a, b: r.b, off: r.off, isNow: r.isNow, past: nm >= r.b, left: r.left, line: r.line, over: r.over)
+                    .rise(r.id, tick: store.animTick)
+                    .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// «Що вже минуло · 4» — розгортає минулі проміжки дня
+struct PastToggle: View {
+    let count: Int
+    @Binding var open: Bool
+    var body: some View {
+        Button { Haptic.tap(); withAnimation(EASE) { open.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text(open ? "Сховати, що вже минуло" : "Що вже минуло · \(count)").font(AppFont.manrope(15, .bold))
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
+                Spacer(minLength: 0)
+            }
+            .foregroundColor(Theme.mute)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("pastToggle")
     }
 }
 

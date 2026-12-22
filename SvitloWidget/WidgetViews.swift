@@ -466,13 +466,21 @@ struct TileView: View {
             }
             Spacer(minLength: 2)
             if let today = s.today {
-                DayBar(off: today, v: s.v, w: w - 20, H: row ? 11 : 8, nowMin: K.minute(s.at), seed: wseed(s.at) + s.q.unicodeScalars.reduce(0) { $0 + Int($1.value) })
+                if !row { Text(rest(today)).font(.system(size: 11, weight: .bold)).foregroundColor(th.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.bottom, 2) }
+                DayBar(off: today, v: s.v, w: w - 20, H: row ? 11 : 12, nowMin: K.minute(s.at), seed: wseed(s.at) + s.q.unicodeScalars.reduce(0) { $0 + Int($1.value) })
             }
         }
         .padding(.top, 9).padding(.horizontal, 10).padding(.bottom, 8)
         .frame(width: w, alignment: .topLeading)
         .frame(maxHeight: .infinity)
         .background(th.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// відключення, що ще попереду сьогодні: «19:19–23:19»
+    private func rest(_ today: [[Int]]) -> String {
+        let nm = K.minute(s.at)
+        let L = today.filter { $0[1] > nm }
+        return L.isEmpty ? "далі без відключень" : "без світла " + ranges(Array(L.prefix(2))) + (L.count > 2 ? "…" : "")
     }
 }
 
@@ -491,7 +499,7 @@ struct DayBar: View {
         // тонований / прозорий початковий екран (iOS 18): кольорів немає, тож світло — напівпрозоре, відключення — суцільне
         let acc = rm != .fullColor
         let snowOn = SNOW && !acc
-        let k = min(1, H / 12), O: CGFloat = snowOn ? (4 * k).rounded() : 0
+        let k = min(1, H / 12), O: CGFloat = snowOn ? (6 * k).rounded() : 0   // місце для снігу НАД смугою
         Canvas { cx, size in
             let w = size.width, R = H / 2
             let light: Color = acc ? .white.opacity(0.3) : v == 0 ? .white : Color(hex: 0xffd400)
@@ -512,16 +520,16 @@ struct DayBar: View {
             if snowOn {
                 var rnd = Rnd(seed)
                 let snow = Color.white.opacity(0.96)
-                cx.fill(Path(roundedRect: CGRect(x: 1, y: O - 2 * k, width: w - 2, height: 3.5 * k), cornerRadius: 1.75 * k), with: .color(snow))
+                cx.fill(Path(roundedRect: CGRect(x: 2, y: O - 1.5 * k, width: w - 4, height: 2 * k), cornerRadius: k), with: .color(snow))
                 var x: CGFloat = 3
                 while x < w - 4 {
                     let r = (1.8 + rnd.next() * 2.4) * k
                     if x + r > w - 3 { break }
-                    cx.fill(Path(ellipseIn: CGRect(x: x, y: O - 1 - r, width: 2 * r, height: 2 * r * 0.8 + 1)), with: .color(snow))
+                    cx.fill(Path(ellipseIn: CGRect(x: x, y: O + 0.5 - 1.4 * r, width: 2 * r, height: 1.4 * r)), with: .color(snow))
                     x += r * (1.2 + rnd.next() * 1.6)
                 }
                 if k >= 1 {
-                    for _ in 0..<Int((w / 45).rounded()) {
+                    for _ in 0..<Int((w / 90).rounded()) {
                         let ix = 8 + rnd.next() * (w - 16), il = 2 + rnd.next() * 3
                         var p = Path()
                         p.move(to: CGPoint(x: ix - 1.3, y: O + 1.5)); p.addLine(to: CGPoint(x: ix + 1.3, y: O + 1.5))

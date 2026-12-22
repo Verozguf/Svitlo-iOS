@@ -104,6 +104,18 @@ enum Sched {
         return b[1]
     }
 
+    /// Скільки ще сьогодні без світла, хвилини, рахуючи від хвилини nm
+    static func leftOff(_ m: DayM, from nm: Int) -> Int {
+        merged(m.off).reduce(0) { $0 + max(0, $1[1] - max($1[0], nm)) }
+    }
+
+    /// «Сьогодні ще без світла 3 год»; nil — ще нічого не минуло (те саме число вже в підсумку) або відключень немає
+    static func leftText(_ m: DayM, from nm: Int) -> String? {
+        let all = total(m.off), left = leftOff(m, from: nm)
+        if all == 0 || left == all { return nil }
+        return left == 0 ? "Сьогодні відключень більше немає" : "Сьогодні ще без світла " + durM(left)
+    }
+
     // MARK: порівняння графіків
 
     /// Відключення за порядком, без порожніх; ті, що торкаються, — разом

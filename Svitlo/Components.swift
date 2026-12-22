@@ -307,6 +307,30 @@ struct H3: View {
     let t: String
     var body: some View { Text(t).font(AppFont.unbounded(18)).padding(.top, 26).padding(.bottom, 10) }
 }
+/// Розділ, який розгортають дотиком: довгі інструкції не заважають гортати налаштування
+struct Fold<C: View>: View {
+    let t: String
+    @ViewBuilder let content: () -> C
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { Haptic.tap(); withAnimation(EASE) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Text(t).font(AppFont.unbounded(18)).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .foregroundColor(Theme.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Згорнути" : "Розгорнути")
+            if open { content().padding(.top, 6).transition(.opacity) }
+        }
+        .padding(.top, 16)
+    }
+}
 struct Mute: View {
     let t: String
     var size: CGFloat = 14

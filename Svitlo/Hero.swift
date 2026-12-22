@@ -42,9 +42,10 @@ struct Hero: View {
                     Text("\(store.pname(p)) · черга \(p.q)")
                         .font(AppFont.manrope(15, .bold)).opacity(0.85)
                         .accessibilityIdentifier("heroName")   // для автоперевірки свайпу
-                    Text(store.S.data != nil || store.loadErr != nil ? label(v) : "Завантаження…")
+                    Text(waiting ? "Завантаження…" : label(v))
                         .font(AppFont.unbounded(min(54, max(34, width * 0.095))))
                         .lineSpacing(-4)
+                        .lineLimit(waiting ? 1 : nil).minimumScaleFactor(waiting ? 0.5 : 1)   // одне слово: не розривати на два рядки
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                         .modifier(FlipRise(tick: flip))
@@ -153,6 +154,9 @@ struct Hero: View {
         }
     }
 
+    /// перше завантаження: графіка ще немає, але й помилки немає
+    private var waiting: Bool { store.S.data == nil && store.loadErr == nil }
+
     private func label(_ v: Int) -> String { v == 0 ? "Світло є" : v == 1 ? "Світла немає" : "Графіка немає" }
 
     private func cdText(_ n: Change?, _ now: Date) -> String {
@@ -172,6 +176,7 @@ struct Hero: View {
             return (n.v == 0 ? "Увімкнуть " : "Відключення ") + (dd > 0 ? "завтра о " : "о ") + K.tm(n.t)
         }
         if v == -1 {
+            if waiting { return "Беру свіжий графік" }
             return store.loadErr != nil && store.S.data == nil ? "Не вдалося завантажити графік. Перевірте інтернет." : "На сьогодні графік ще не опубліковано."
         }
         return "Змін за графіком більше немає"
@@ -238,7 +243,7 @@ struct TopRow: View {
                                 Text(store.pname(p)).font(AppFont.manrope(16, .extraBold))
                                 Text(p.q).font(AppFont.manrope(13, .bold))
                             }
-                            .foregroundColor(on ? bg : nil)
+                            .foregroundColor(on ? bg : Theme.heroInk(v))   // nil давав темний текст на синьому тлі
                             .padding(.horizontal, 14)
                             .frame(minHeight: 40)
                             .background(Capsule().fill(on ? Theme.heroInk(v) : .clear))
