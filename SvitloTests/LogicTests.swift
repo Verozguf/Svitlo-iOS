@@ -312,4 +312,43 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Secret.powerKey, "")
         XCTAssertNil(UserDefaults.standard.string(forKey: "powerKey"))
     }
+
+    func testOvernight() {
+        func d(_ o: [[Int]]) -> DayM { DayM(off: o, was: [], shifted: false) }
+        XCTAssertEqual(Sched.overnight(d([[1320, 1440]]), next: d([[0, 120]])), 120, "без світла через північ")
+        XCTAssertEqual(Sched.overnight(d([[600, 720]]), next: d([[480, 600]])), 480, "світло є до 08:00")
+        XCTAssertNil(Sched.overnight(d([[1320, 1440]]), next: d([[60, 120]])), "опівночі світло дадуть")
+        XCTAssertNil(Sched.overnight(d([[600, 720]]), next: nil), "графіка на завтра немає")
+        XCTAssertEqual(Sched.overnight(d([]), next: d([])), 1440)
+    }
+
+    func testNotifOpensProfileAndDay() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        AppLinks.openNotif(id: "tmr-4.2-x", profile: "b", day: K.key(K.addDays(Date(), 1)), s)
+        XCTAssertEqual(s.S.active, "b"); XCTAssertEqual(s.selDay, 1); XCTAssertEqual(s.view, "today")
+        AppLinks.openNotif(id: "lead-a", profile: "немає", day: nil, s)
+        XCTAssertEqual(s.S.active, "b", "видалений графік не ламає перехід"); XCTAssertEqual(s.selDay, 0)
+    }
+
+    func testWidgetLinkOpensQueue() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        let st = QState(name: "Батьки", q: "4.2", v: 0, since: Date(), next: nil, today: nil, tomorrow: nil)
+        guard let u = st.url else { return XCTFail("немає посилання") }
+        AppLinks.handleURL(u, s)
+        XCTAssertEqual(s.S.active, "b")
+        XCTAssertEqual(s.S.profiles.count, 2, "віджет не додає графіків")
+    }
+
+    func testMoveUp() {
+        let s = store(doc([d1: ["3.1": []]]), profiles: [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")])
+        s.moveUp("a"); XCTAssertEqual(s.S.profiles.map(\.id), ["a", "b"])
+        s.moveUp("b"); XCTAssertEqual(s.S.profiles.map(\.id), ["b", "a"])
+        XCTAssertEqual(s.S.active, "a", "вибраний графік не змінився")
+    }
+
+    func testPlannedText() {
+        let now = K.at(d1, 600)
+        XCTAssertEqual(NotifHealth.text(.init(at: K.at(d1, 990), title: "Дім (3.1): відключення о 17:00", count: 5), now),
+                       "Найближче: сьогодні о 16:30. Дім (3.1): відключення о 17:00. Усього заплановано: 5.")
+    }
 }

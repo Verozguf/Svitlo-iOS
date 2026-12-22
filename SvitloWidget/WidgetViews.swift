@@ -414,7 +414,7 @@ struct MultiView: View {
     var body: some View {
         if large {
             VStack(spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileView(s: s, row: true, w: w) }
+                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileLink(s: s) { TileView(s: s, row: true, w: w) } }
                 WTicks(color: Pal.neutral.sub, w: w - 20).padding(.horizontal, 10).padding(.top, -4)
                 if let s0 = items.first {
                     if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.at, color: Pal.neutral.sub) } }
@@ -422,9 +422,18 @@ struct MultiView: View {
             }
         } else {
             HStack(spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileView(s: s, row: false, w: (w - 8) / 2) }
+                ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileLink(s: s) { TileView(s: s, row: false, w: (w - 8) / 2) } }
             }
         }
+    }
+}
+
+/// плитка віджета на кілька графіків: дотик відкриває саме її графік
+struct TileLink<C: View>: View {
+    let s: QState
+    @ViewBuilder let content: () -> C
+    var body: some View {
+        if let u = s.url { Link(destination: u, label: content) } else { content() }
     }
 }
 
