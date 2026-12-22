@@ -53,13 +53,28 @@ struct PickQueue: WidgetConfigurationIntent {
 }
 
 private let cacheKey = "widget.doc"
+/// Кілька віджетів і кнопка в Пункті керування оновлюються разом: графік, узятий щойно (до 2 хв тому),
+/// беремо зі сховища. Кнопка «↻» завжди качає новий сама (RefreshWidget).
 func loadDoc() async -> (Doc?, Bool) {
+    let ud = UserDefaults.standard
+    let cached: () -> Doc? = { ud.data(forKey: cacheKey).flatMap { try? JSONDecoder().decode(Doc.self, from: $0) } }
+    if let at = widgetGot() {
+        let age = Date().timeIntervalSince(at)
+        if age >= 0 && age < 120, let d = cached() { return (d, false) }
+    }
     if let d = try? await Sched.fetch() {
-        if let data = try? JSONEncoder().encode(d) { UserDefaults.standard.set(data, forKey: cacheKey) }
+        if let data = try? JSONEncoder().encode(d) {
+            ud.set(data, forKey: cacheKey)
+            ud.set(Date().timeIntervalSince1970, forKey: "widget.at")
+        }
         return (d, false)
     }
-    let cached = UserDefaults.standard.data(forKey: cacheKey).flatMap { try? JSONDecoder().decode(Doc.self, from: $0) }
-    return (cached, true)
+    return (cached(), true)
+}
+/// коли графік востаннє справді взято з мережі
+func widgetGot() -> Date? {
+    let t = UserDefaults.standard.double(forKey: "widget.at")
+    return t > 0 ? Date(timeIntervalSince1970: t) : nil
 }
 
 /// Стан датчика вдома (лише з кодом): «Вдома світла немає з 18:20»; nil — коду немає або стан невідомий
@@ -76,18 +91,21 @@ struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> Entry { sample(2) }
     func snapshot(for c: PickQueue, in context: Context) async -> Entry {
         if context.isPreview { return sample(context.family == .systemSmall ? 1 : c.list.count) }
+        async let h = loadHome(c.powerKey)      // обидва запити разом: iOS дає віджету мало часу
         let (doc, s) = await loadDoc()
-        let home = await loadHome(c.powerKey)
+        let home = await h
         let (sel, key) = widgetSel(c.list)
         var items = c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }
+        for i in items.indices { items[i].got = widgetGot() }
         if !items.isEmpty { items[0].home = home }
         return Entry(date: Date(), items: items, sel: sel, key: key)
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
+        async let h = loadHome(c.powerKey)      // обидва запити разом: iOS дає віджету мало часу
         let (doc, s) = await loadDoc()
-        let home = await loadHome(c.powerKey)
+        let home = await h
         reloadControls()
-        return SvitloTimeline(doc, c.list, s, home: home)
+        return SvitloTimeline(doc, c.list, s, home: home, got: widgetGot(), steps: context.family != .accessoryInline)
     }
     func sample(_ n: Int) -> Entry {
         let now = Date(), k = K.minute(now)
@@ -101,7 +119,9 @@ struct Provider: AppIntentTimelineProvider {
     }
 }
 
-func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: String? = nil) -> Timeline<Entry> { timeline(doc, qs, stale: s, home: home) }
+func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: String?, got: Date?, steps: Bool) -> Timeline<Entry> {
+    timeline(doc, qs, stale: s, home: home, got: got, steps: steps)
+}
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {

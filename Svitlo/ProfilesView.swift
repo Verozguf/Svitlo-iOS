@@ -10,7 +10,7 @@ struct ProfilesView: View {
     @State private var found: (q: String, label: String)? = nil
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        TimelineView(Beat(60)) { ctx in
             let now = ctx.date
             let tk = K.key(now)
             VStack(alignment: .leading, spacing: 0) {

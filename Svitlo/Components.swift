@@ -6,6 +6,32 @@ import UIKit
 let EASE = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)
 func spring(_ d: Double = 0.45) -> Animation { .spring(response: d, dampingFraction: 0.68) }
 
+/// Годинник для екранів: б'є рівно на початку хвилини (або секунди). Світло за графіком змінюється лише
+/// на рівних хвилинах, тож усе перемикається вчасно й разом, а не щосекунди про всяк випадок.
+/// on: false — завмирає (наприклад, коли блок за екраном).
+struct Beat: TimelineSchedule {
+    let step: TimeInterval
+    let on: Bool
+    init(_ step: TimeInterval, on: Bool = true) { self.step = step; self.on = on }
+
+    struct Entries: Sequence, IteratorProtocol {
+        var t: TimeInterval
+        let step: TimeInterval
+        let on: Bool
+        var done = false
+        mutating func next() -> Date? {
+            if done { return nil }
+            let d = Date(timeIntervalSince1970: t)
+            t += step
+            done = !on
+            return d
+        }
+    }
+    func entries(from start: Date, mode: TimelineScheduleMode) -> Entries {
+        Entries(t: (start.timeIntervalSince1970 / step).rounded(.down) * step, step: step, on: on)
+    }
+}
+
 // MARK: - Смужка доби
 
 enum BarSize { case hero, big, sm, normal
@@ -62,7 +88,7 @@ struct Bar: View {
             }
             .overlay(alignment: .topLeading) {
                 if showNow, m != nil {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    TimelineView(Beat(60)) { ctx in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color(hex: 0x111111))
                             .frame(width: 4, height: size.h + 4)

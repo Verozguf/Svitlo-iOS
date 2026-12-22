@@ -559,7 +559,7 @@ struct PowerDayRow: View {
 struct PowerView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+        TimelineView(Beat(60)) { ctx in
             content(ctx.date)
         }
     }

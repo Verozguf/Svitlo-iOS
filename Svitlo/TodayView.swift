@@ -8,7 +8,7 @@ struct TodayView: View {
     @State private var refState = 0      // 0 звичайна, 1 оновлюю, 2 оновлено, 3 немає зв'язку
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        TimelineView(Beat(60)) { ctx in
             content(ctx.date)
         }
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {

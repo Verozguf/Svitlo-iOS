@@ -2,6 +2,35 @@ import Foundation
 
 struct Change { let t: Date; let v: Int }     // v: 0 — світло є, 1 — немає, -1 — невідомо
 
+/// Готовий перелік моментів, коли стан змінюється. Будується один раз на графік; далі «що зараз»,
+/// «коли зміниться» і «відколи» — короткий пошук у списку, без календаря й сортування щоразу.
+struct Track {
+    let ch: [Change]      // за зростанням часу; до першого моменту графіка немає (-1)
+
+    init(_ map: [String: DayM]) {
+        var out: [Change] = []
+        func add(_ t: Date, _ v: Int) {
+            if let l = out.last, t <= l.t { out.removeLast() }      // та сама мить: 24:00 і 00:00 наступного дня
+            if (out.last?.v ?? -1) != v { out.append(Change(t: t, v: v)) }
+        }
+        for k in map.keys.sorted() {
+            guard let m = map[k] else { continue }
+            for p in Sched.periods(m) where p[1] > p[0] { add(K.at(k, p[0]), p[2]) }
+            add(K.at(k, 1440), -1)                                  // далі невідомо, якщо немає наступного дня
+        }
+        ch = out
+    }
+
+    func v(_ now: Date) -> Int { ch.last(where: { $0.t <= now })?.v ?? -1 }
+    func next(_ now: Date) -> Change? { ch.first(where: { $0.t > now }) }
+    /// відколи триває нинішній стан; якщо невідомо або понад 48 год тому — 12 годин тому
+    func prev(_ now: Date) -> Date {
+        if let c = ch.last(where: { $0.t <= now }), now.timeIntervalSince(c.t) <= 48 * 3600 { return c.t }
+        return now.addingTimeInterval(-12 * 3600)
+    }
+    func changes(from now: Date, limit: Int) -> [Change] { Array(ch.filter { $0.t > now }.prefix(limit)) }
+}
+
 // Розрахунок стану за графіком — спільний для програми, віджетів і Live Activity (як dayMap/valAt/nextChange на сайті).
 enum Sched {
     static func dayMap(_ doc: Doc?, _ q: String) -> [String: DayM] {
@@ -23,35 +52,9 @@ enum Sched {
         return m.off.contains(where: { mm >= $0[0] && mm < $0[1] }) ? 1 : 0
     }
 
-    static func nextChange(_ map: [String: DayM], _ now: Date) -> Change? {
-        let c = valAt(map, now)
-        var pts: [Date] = []
-        for (k, m) in map {
-            for o in m.off { pts.append(K.at(k, o[0])); pts.append(K.at(k, o[1])) }
-            pts.append(K.at(k, 1440))
-        }
-        for p in pts.sorted() where p > now {
-            let v = valAt(map, p)
-            if v != c { return Change(t: p, v: v) }
-        }
-        return nil
-    }
-
-    static func prevChange(_ map: [String: DayM], _ now: Date) -> Date {
-        // перевіряємо лише межі відключень і днів: раніше йшли назад кроками по 5 хв (до 576 кроків щосекунди)
-        let c = valAt(map, now)
-        var pts: [Date] = []
-        for (k, m) in map {
-            for o in m.off { pts.append(K.at(k, o[0])); pts.append(K.at(k, o[1])) }
-            pts.append(K.at(k, 0)); pts.append(K.at(k, 1440))
-        }
-        let limit = now.addingTimeInterval(-48 * 3600)
-        for p in pts.sorted(by: >) where p <= now {
-            if p < limit { break }
-            if valAt(map, p.addingTimeInterval(-60)) != c { return p }
-        }
-        return now.addingTimeInterval(-12 * 3600)
-    }
+    // Одноразові запити. Де моментів багато (віджет, екран) — один раз побудувати Track і питати його.
+    static func nextChange(_ map: [String: DayM], _ now: Date) -> Change? { Track(map).next(now) }
+    static func prevChange(_ map: [String: DayM], _ now: Date) -> Date { Track(map).prev(now) }
 
     static func periods(_ m: DayM) -> [[Int]] {
         var p: [[Int]] = [], c = 0
@@ -81,21 +84,13 @@ enum Sched {
         guard let url = URL(string: s) else { throw URLError(.badURL) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (d, r) = try await URLSession.shared.data(for: req)
+        let (d, r) = try await Net.priv.data(for: req)   // без дискового кешу; те саме з’єднання, що й для датчика
         guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(Doc.self, from: d)
     }
 
     /// усі майбутні моменти зміни стану (для розкладу віджета)
-    static func changes(_ map: [String: DayM], from now: Date, limit: Int = 12) -> [Change] {
-        var out: [Change] = []
-        var t = now
-        while out.count < limit, let n = nextChange(map, t) {
-            out.append(n)
-            t = n.t
-        }
-        return out
-    }
+    static func changes(_ map: [String: DayM], from now: Date, limit: Int = 12) -> [Change] { Track(map).changes(from: now, limit: limit) }
 
     /// Останній проміжок дня триває й після півночі: скільки хвилин наступного дня (1440 — увесь день).
     /// nil — опівночі стан змінюється або графіка на наступний день ще немає.

@@ -8,7 +8,9 @@ struct Status { let v: Int; let at: String; let txt: String; let next: Change? }
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var S: Saved
+    @Published var S: Saved { didSet { memo = [:] } }
+    /// графіки черг, уже розібрані з документа: екран питає їх щохвилини, а Live Activity й списки — ще частіше
+    private var memo: [String: (map: [String: DayM], track: Track)] = [:]
     @Published var seenTomorrow = UserDefaults.standard.dictionary(forKey: "seenTomorrow") as? [String: String] ?? [:]
     @Published var setup: Bool
     @Published var loadErr: String? = nil
@@ -103,14 +105,20 @@ final class Store: ObservableObject {
         if locked { return }   // справжні дані ще не прочитано — не затираємо їх порожніми
         var x = S
         if !setup { x.profiles = []; x.active = nil }
-        if let d = try? JSONEncoder().encode(x) {
-            UserDefaults.standard.set(d, forKey: K_SAVE)
+        // кодування й запис — у фоновій черзі (по порядку), щоб перемикання графіка не чекало на диск
+        let key = K_SAVE, snap = x
+        Store.io.async {
+            guard let d = try? JSONEncoder().encode(snap) else { return }
+            UserDefaults.standard.set(d, forKey: key)
             let u = Store.backupURL
             try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? d.write(to: u, options: [.atomic, .noFileProtection])
         }
         AppLinks.updateShortcuts(self)
     }
+    nonisolated private static let io = DispatchQueue(label: "svitlo.save", qos: .userInitiated)
+    /// дочекатися запису: перед тим, як iOS приспить програму
+    nonisolated static func flushSave() { io.sync {} }
 
     var cur: Profile { S.profiles.first(where: { $0.id == S.active }) ?? S.profiles.first ?? Profile(id: "", name: "", q: "3.1") }
     func pname(_ p: Profile) -> String { p.name.isEmpty ? "Черга " + p.q : p.name }
@@ -119,7 +127,14 @@ final class Store: ObservableObject {
 
     // MARK: графік
 
-    func dayMap(_ q: String) -> [String: DayM] { Sched.dayMap(S.data, q) }
+    private func plan(_ q: String) -> (map: [String: DayM], track: Track) {
+        if let p = memo[q] { return p }
+        let m = Sched.dayMap(S.data, q), p = (map: m, track: Track(m))
+        memo[q] = p
+        return p
+    }
+    func dayMap(_ q: String) -> [String: DayM] { plan(q).map }
+    func track(_ q: String) -> Track { plan(q).track }
 
     /// Завтрашній графік черги одним рядком (дата + години); nil — ще не опубліковано
     func tomorrowKey(_ q: String) -> String? {
@@ -156,14 +171,11 @@ final class Store: ObservableObject {
         }
         return "Джерело: " + t
     }
-    func valAt(_ map: [String: DayM], _ t: Date) -> Int { Sched.valAt(map, t) }
-    func nextChange(_ map: [String: DayM], _ now: Date) -> Change? { Sched.nextChange(map, now) }
-    func prevChange(_ map: [String: DayM], _ now: Date) -> Date { Sched.prevChange(map, now) }
     func periods(_ m: DayM) -> [[Int]] { Sched.periods(m) }
 
     func statusLine(_ q: String, _ now: Date = Date()) -> Status {
-        let mp = dayMap(q), v = valAt(mp, now)
-        let n = v == -1 ? nil : nextChange(mp, now)
+        let tr = track(q), v = tr.v(now)
+        let n = v == -1 ? nil : tr.next(now)
         var at = ""
         if let n, n.v != -1 { at = (K.dayDiff(n.t, now) > 0 ? "завтра о " : "о ") + K.tm(n.t) }
         let base = v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає"
@@ -259,7 +271,7 @@ final class Store: ObservableObject {
         if locked { return }
         if !force && abs(now - S.histAt) < 30 * 60000 { return }
         guard let url = URL(string: SITE + "/api/history?days=8") else { return }
-        guard let res = try? await URLSession.shared.data(from: url),
+        guard let res = try? await Net.priv.data(from: url),
               (res.1 as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
         let tk = K.key(Date())

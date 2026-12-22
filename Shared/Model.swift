@@ -21,11 +21,11 @@ enum K {
         cal.dateComponents([.year, .month, .day, .hour, .minute, .second, .weekday], from: d)
     }
     static func key(_ d: Date) -> String {
-        let p = parts(d)
-        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+        let p = cal.dateComponents([.year, .month, .day], from: d)
+        return "\(p.year ?? 0)-\(pad(p.month ?? 0))-\(pad(p.day ?? 0))"
     }
     static func minute(_ d: Date) -> Int {
-        let p = parts(d)
+        let p = cal.dateComponents([.hour, .minute], from: d)
         return (p.hour ?? 0) * 60 + (p.minute ?? 0)
     }
     static func minuteF(_ d: Date) -> Double {
@@ -49,10 +49,7 @@ enum K {
     static func dayDiff(_ a: Date, _ b: Date) -> Int {
         cal.dateComponents([.day], from: day0(b), to: day0(a)).day ?? 0
     }
-    static func tm(_ d: Date) -> String {
-        let p = parts(d)
-        return String(format: "%02d:%02d", p.hour ?? 0, p.minute ?? 0)
-    }
+    static func tm(_ d: Date) -> String { fm(minute(d)) }
     static func fdate(_ d: Date) -> String {
         let p = parts(d)
         return "\(WD[(p.weekday ?? 1) - 1]), \(p.day ?? 0) \(MN[(p.month ?? 1) - 1])"
@@ -64,7 +61,7 @@ enum K {
     static func dn(_ d: Date) -> String { DN[(parts(d).weekday ?? 1) - 1] }
 }
 
-func pad(_ n: Int) -> String { String(format: "%02d", n) }
+func pad(_ n: Int) -> String { n >= 0 && n < 10 ? "0\(n)" : "\(n)" }
 func toMin(_ s: String) -> Int {
     let p = s.split(separator: ":")
     return (Int(p.first ?? "0") ?? 0) * 60 + (p.count > 1 ? Int(p[1]) ?? 0 : 0)

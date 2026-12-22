@@ -17,16 +17,22 @@ struct QState {
     var at: Date = Date()
     var stale = false
     var none = false           // ні мережі, ні збереженого графіка
+    var got: Date? = nil       // коли графік справді взято з мережі (для «↻ 12:43»)
     var home: String? = nil    // датчик удома (перший графік, лише з кодом у налаштуваннях віджета)
 
     static func at(_ doc: Doc?, q: String, name: String, _ t: Date, stale: Bool) -> QState {
         let map = Sched.dayMap(doc, q)
-        let v = Sched.valAt(map, t)
+        return at(map, Track(map), q: q, name: name, t, stale: stale, none: doc == nil)
+    }
+
+    /// те саме, коли графік уже розібрано: у розкладі віджета десятки моментів для однієї черги
+    static func at(_ map: [String: DayM], _ tr: Track, q: String, name: String, _ t: Date, stale: Bool, none: Bool) -> QState {
+        let v = tr.v(t)
         let srt: ([[Int]]?) -> [[Int]]? = { $0?.sorted { $0[0] < $1[0] } }
-        return QState(name: name, q: q, v: v, since: Sched.prevChange(map, t),
-                      next: v == -1 ? nil : Sched.nextChange(map, t),
+        return QState(name: name, q: q, v: v, since: tr.prev(t),
+                      next: v == -1 ? nil : tr.next(t),
                       today: srt(map[K.key(t)]?.off), tomorrow: srt(map[K.key(K.addDays(t, 1))]?.off),
-                      at: t, stale: stale, none: doc == nil)
+                      at: t, stale: stale, none: none)
     }
 
     var label: String { none ? "Немає зв'язку" : v == 1 ? "Світла немає" : v == 0 ? "Світло є" : "Графіка немає" }
@@ -71,7 +77,6 @@ struct Entry: TimelineEntry {
     var url: URL? { (items.indices.contains(sel) ? items[sel] : items.first)?.url }
 }
 
-/// Записи на кожну зміну стану і кожні 5 хв на 6 год: колір, відлік і позначка «зараз» оновлюються самі, навіть без інтернету
 /// Ключ і поточний вибір графіка для набору черг віджета
 func widgetSel(_ qs: [(String, String)]) -> (Int, String) {
     let key = "wsel." + qs.map { $0.0 + "=" + $0.1 }.joined(separator: "|")
@@ -108,6 +113,7 @@ struct RefreshWidget: AppIntent {
         // той самий кеш, що й у loadDoc() віджета (цей файл збирається і в програму, тож без loadDoc)
         if let d = try? await Sched.fetch(), let data = try? JSONEncoder().encode(d) {
             UserDefaults.standard.set(data, forKey: "widget.doc")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "widget.at")
         }
         return .result()
     }
@@ -151,18 +157,31 @@ struct RefreshChip: View {
     }
 }
 
-func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil) -> Timeline<Entry> {
+/// Записи на кожну зміну стану, кожні 5 хв на 2 год і далі кожні 10 хв до 6 год: колір, відлік і позначка «зараз»
+/// оновлюються самі, навіть без інтернету. iOS малює всі записи наперед, тож зайвих не робимо.
+/// steps: false — лише зміни стану (рядок над годинником відліку не має).
+func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil, got: Date? = nil, steps: Bool = true) -> Timeline<Entry> {
     let (sel, key) = widgetSel(qs)
     let now = Date()
-    var points: [Date] = [now]
-    for (q, _) in qs {
-        for c in Sched.changes(Sched.dayMap(doc, q), from: now, limit: 8) { points.append(c.t); points.append(c.t.addingTimeInterval(1)) }
+    let plans = qs.map { x -> (q: String, name: String, map: [String: DayM], tr: Track) in
+        let m = Sched.dayMap(doc, x.0)
+        return (q: x.0, name: x.1, map: m, tr: Track(m))
     }
-    let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
-    for i in 1...72 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
+    var points: [Date] = [now]
+    for p in plans { points += p.tr.changes(from: now, limit: 8).map(\.t) }
+    if steps {
+        let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
+        for i in 1...72 where i <= 24 || i % 2 == 0 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }
+    }
+    if home != nil { points.append(now.addingTimeInterval(2 * 3600)) }   // мить, коли стан удома вже застарів
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
     let entries = ts.map { t -> Entry in
-        var items = qs.map { QState.at(doc, q: $0.0, name: $0.1, t, stale: stale) }
+        var items: [QState] = []
+        for p in plans {
+            var x = QState.at(p.map, p.tr, q: p.q, name: p.name, t, stale: stale, none: doc == nil)
+            x.got = got
+            items.append(x)
+        }
         // стан удома — з мережі: якщо iOS понад 2 год не дала віджету оновитися, не показуємо застаріле як правду
         if !items.isEmpty && t.timeIntervalSince(now) < 2 * 3600 { items[0].home = home }
         return Entry(date: t, items: items, sel: sel, key: key)
@@ -316,7 +335,7 @@ struct SingleView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1)
-                        if !small, #available(iOS 17.0, *) { RefreshChip(at: s.at, color: th.sub) }
+                        if !small, #available(iOS 17.0, *) { RefreshChip(at: s.got ?? s.at, color: th.sub) }
                     }
                     .padding(.trailing, small ? 26 : 0)
                     Text(s.label).font(.system(size: small ? 21 : large ? 30 : 24, weight: .heavy)).foregroundColor(th.ink)
@@ -417,7 +436,7 @@ struct MultiView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, s in TileLink(s: s) { TileView(s: s, row: true, w: w) } }
                 WTicks(color: Pal.neutral.sub, w: w - 20).padding(.horizontal, 10).padding(.top, -4)
                 if let s0 = items.first {
-                    if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.at, color: Pal.neutral.sub) } }
+                    if #available(iOS 17.0, *) { HStack { Spacer(); RefreshChip(at: s0.got ?? s0.at, color: Pal.neutral.sub) } }
                 }
             }
         } else {

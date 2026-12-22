@@ -1,5 +1,6 @@
 import XCTest
 import UserNotifications
+import WidgetKit
 @testable import Svitlo
 
 /// Модульні тести розрахунків: графік, стан, зміни, сповіщення, тиша, північ.
@@ -360,4 +361,55 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(Sched.leftText(m, from: 0), "ще нічого не минуло: число вже є в підсумку")
         XCTAssertNil(Sched.leftText(DayM(off: [], was: [], shifted: false), from: 700))
     }
+
+    /// Track (швидкий перелік змін) проти простого перебору похвилинно
+    func testTrackMatchesBruteForce() {
+        var rnd = Rnd(20261222)
+        for _ in 0..<40 {
+            var days: [String: [String: [[Int]]]] = [:]
+            for d in [d1, d2] {
+                var off: [[Int]] = []
+                for _ in 0..<Int(rnd.next() * 5) {
+                    let a = Int(rnd.next() * 48) * 30
+                    off.append([a, min(1440, a + 30 + Int(rnd.next() * 8) * 30)])
+                }
+                days[d] = ["3.1": off]
+            }
+            let map = Sched.dayMap(doc(days), "3.1"), tr = Track(map)
+            for _ in 0..<12 {
+                let t = K.at(d1, Int(rnd.next() * 2879)), v = Sched.valAt(map, t)
+                XCTAssertEqual(tr.v(t), v)
+                var a = t
+                while a > K.at(d1, 0), Sched.valAt(map, a.addingTimeInterval(-60)) == v { a.addTimeInterval(-60) }
+                XCTAssertEqual(tr.prev(t), a)
+                var b = t
+                repeat { b.addTimeInterval(60) } while Sched.valAt(map, b) == v
+                XCTAssertEqual(tr.next(t)?.t, b)
+                XCTAssertEqual(tr.next(t)?.v, Sched.valAt(map, b))
+            }
+        }
+    }
+
+    func testStoreForgetsOldSchedule() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 1)
+        s.S.data = doc([d1: ["3.1": [[900, 960]]]])
+        XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 0, "новий графік — новий розрахунок")
+    }
+
+    func testBeat() {
+        let t = Date(timeIntervalSince1970: 1_800_000_059.7)
+        XCTAssertEqual(Array(Beat(60).entries(from: t, mode: .normal).prefix(2)).map(\.timeIntervalSince1970), [1_800_000_000, 1_800_000_060])
+        XCTAssertEqual(Array(Beat(1, on: false).entries(from: t, mode: .normal)).count, 1, "за екраном відлік стоїть")
+        XCTAssertEqual(CountdownLive.text(Date(timeIntervalSince1970: 3725), Date(timeIntervalSince1970: 0)), "1:02:05")
+    }
+
+    func testWidgetTimeline() {
+        let d = doc([K.key(Date()): ["3.1": [[0, 1440]]], d1: ["3.1": [[0, 120]]]])
+        let L = SvitloTL(d)
+        XCTAssertLessThanOrEqual(L.count, 60, "зайвих записів не робимо")
+        XCTAssertTrue(L.contains { $0.date == K.at(d1, 120) && $0.items[0].v == 0 }, "мить зміни є в розкладі")
+        XCTAssertEqual(L.map(\.date), L.map(\.date).sorted())
+    }
+    private func SvitloTL(_ d: Doc) -> [Entry] { timeline(d, [("3.1", "Дім")], stale: false).entries }
 }

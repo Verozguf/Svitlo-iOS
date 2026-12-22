@@ -18,10 +18,13 @@ struct Hero: View {
     @State private var heroSize: CGSize = .zero
     @State private var flash: Double = 0     // спалах (дали світло) або затемнення (вимкнули)
     @State private var flashOn = true
+    @Environment(\.scenePhase) private var phase   // повернулися в програму — одразу перерахувати
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            content(now: ctx.date)
+        let _ = phase
+        // весь блок — раз на хвилину; щосекунди змінюється лише відлік (CountdownLive)
+        TimelineView(Beat(60)) { ctx in
+            content(now: max(ctx.date, Date()))
         }
     }
 
@@ -29,8 +32,10 @@ struct Hero: View {
     private func content(now: Date) -> some View {
         let p = store.cur
         let map = store.dayMap(p.q)
-        let v = store.valAt(map, now)
-        let n: Change? = v == -1 ? nil : store.nextChange(map, now)
+        let tr = store.track(p.q)
+        let v = tr.v(now)
+        let n: Change? = v == -1 ? nil : tr.next(now)
+        let since = tr.prev(now)
         let ink = Theme.heroInk(v), bg = Theme.heroBG(v)
         let winter = isWinter(now)
         let pt = max(14, safeTop) + (winter ? 28 : 0)
@@ -50,7 +55,7 @@ struct Hero: View {
                         .padding(.top, 4)
                         .modifier(FlipRise(tick: flip))
                         .accessibilityAddTraits(.isHeader)
-                    Countdown(text: cdText(n, now), width: width)
+                    CountdownLive(to: n?.t, width: width, on: !store.heroHidden)
                         .padding(.top, 12)
                     Text(nxText(v, n, now))
                         .font(AppFont.manrope(17, .bold))
@@ -69,7 +74,7 @@ struct Hero: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Orb(v: v, frac: frac(map, v, n, now), flip: flip)
+                Orb(v: v, frac: frac(since, n, now), flip: flip, idle: store.heroHidden)
                     .frame(width: min(168, max(112, width * 0.32)), height: min(168, max(112, width * 0.32)))
             }
             .opacity(swapOn ? 1 : 0)
@@ -115,7 +120,7 @@ struct Hero: View {
                 bg
                 if winter {
                     Snow(dark: v == 1, idle: store.heroHidden)
-                    Garland(v: v, pb: v == 1 ? max(0, 4 - Int(now.timeIntervalSince(store.prevChange(map, now)) / 3600)) : 4,
+                    Garland(v: v, pb: v == 1 ? max(0, 4 - Int(now.timeIntervalSince(since) / 3600)) : 4,
                             padTop: pt, ink: ink, idle: store.heroHidden)
                 }
                 // зміна стану: світло дали — біле сяйво розходиться від лампочки; вимкнули — коротке затемнення
@@ -159,12 +164,6 @@ struct Hero: View {
 
     private func label(_ v: Int) -> String { v == 0 ? "Світло є" : v == 1 ? "Світла немає" : "Графіка немає" }
 
-    private func cdText(_ n: Change?, _ now: Date) -> String {
-        guard let n else { return "—" }
-        let s = max(0, Int(n.t.timeIntervalSince(now)))
-        return "\(s / 3600):\(pad((s / 60) % 60)):\(pad(s % 60))"
-    }
-
     private func nxText(_ v: Int, _ n: Change?, _ now: Date) -> String {
         if let n {
             let dd = K.dayDiff(n.t, now)
@@ -202,9 +201,8 @@ struct Hero: View {
         return nil
     }
 
-    private func frac(_ map: [String: DayM], _ v: Int, _ n: Change?, _ now: Date) -> Double {
+    private func frac(_ st: Date, _ n: Change?, _ now: Date) -> Double {
         guard let n else { return 0 }
-        let st = store.prevChange(map, now)
         let tot = n.t.timeIntervalSince(st)
         return tot > 0 ? min(1, max(0, now.timeIntervalSince(st) / tot)) : 0
     }
@@ -278,8 +276,29 @@ struct TopRow: View {
     }
 }
 
-// MARK: - Відлік: кожна цифра, що змінилась, «падає» згори
+// MARK: - Відлік
 
+/// Єдине, що змінюється щосекунди. Поки блок за екраном, стоїть.
+struct CountdownLive: View {
+    let to: Date?
+    let width: CGFloat
+    let on: Bool
+    var body: some View {
+        if let to {
+            TimelineView(Beat(1, on: on)) { ctx in
+                Countdown(text: CountdownLive.text(to, ctx.date), width: width)
+            }
+        } else {
+            Countdown(text: "—", width: width)
+        }
+    }
+    static func text(_ to: Date, _ now: Date) -> String {
+        let s = max(0, Int(to.timeIntervalSince(now)))
+        return "\(s / 3600):\(pad((s / 60) % 60)):\(pad(s % 60))"
+    }
+}
+
+/// кожна цифра, що змінилась, «падає» згори
 struct Countdown: View {
     let text: String
     let width: CGFloat
@@ -319,11 +338,20 @@ struct Orb: View {
     let v: Int
     let frac: Double
     let flip: Int
+    var idle = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var pulse = false
     @State private var pop = false
 
     private let B = CGRect(x: -34, y: -18, width: 188, height: 196)
     private let glass = "M60 22c-25 0-42 19-42 42 0 16 8 26 16 35 5 6 8 11 8 18v6h36v-6c0-7 3-12 8-18 8-9 16-19 16-35 0-23-17-42-42-42z"
+
+    /// лампочка «дихає», лише коли світло є і її видно
+    private var alive: Bool { v == 0 && !idle && !reduce }
+    private func beat(_ a: Bool) {
+        if a { withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { pulse = true } }
+        else { withAnimation(.easeOut(duration: 0.3)) { pulse = false } }
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -374,9 +402,8 @@ struct Orb: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { pulse = true }
-        }
+        .onAppear { beat(alive) }
+        .onChange(of: alive) { a in beat(a) }
         .onChange(of: flip) { _ in
             pop = true
             withAnimation(.spring(response: 0.5, dampingFraction: 0.45)) { pop = false }
@@ -386,6 +413,21 @@ struct Orb: View {
 }
 
 // MARK: - Сніг (грудень — лютий)
+
+/// Прикраси спиняємо в режимі енергозбереження і коли телефон гріється
+func isCalm() -> Bool {
+    let p = ProcessInfo.processInfo
+    return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+}
+/// стежить за енергозбереженням і нагріванням
+struct CalmWatch: ViewModifier {
+    @Binding var calm: Bool
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in calm = isCalm() }
+            .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: DispatchQueue.main)) { _ in calm = isCalm() }
+    }
+}
 
 final class Flakes {
     struct F { var x, y, r, v, sw, sa, ss, a: CGFloat }
@@ -425,26 +467,30 @@ struct Snow: View {
     @State private var fl = Flakes()
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var calm = isCalm()
 
     var body: some View {
         if !reduce {
             // 30 кадрів на секунду досить для снігу; в режимі енергозбереження сніг зупиняється
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: lowPower || idle)) { ctx in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm || idle)) { ctx in
                 Canvas { g, size in
                     fl.resize(size)
                     fl.step(ctx.date)
+                    // сніжинки однакової яскравості — одним малюванням: 5 на кадр замість 90
+                    var L = [Path](repeating: Path(), count: 5)
                     for f in fl.f {
-                        g.opacity = Double(f.a * (dark ? 0.75 : 1))
-                        g.fill(Path(ellipseIn: CGRect(x: f.x - f.r, y: f.y - f.r, width: f.r * 2, height: f.r * 2)), with: .color(.white))
+                        let k = min(4, max(0, Int((f.a - 0.45) * 10)))
+                        L[k].addEllipse(in: CGRect(x: f.x - f.r, y: f.y - f.r, width: f.r * 2, height: f.r * 2))
+                    }
+                    for k in 0..<5 {
+                        g.opacity = (0.5 + Double(k) * 0.1) * (dark ? 0.75 : 1)
+                        g.fill(L[k], with: .color(.white))
                     }
                 }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
-                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-            }
+            .modifier(CalmWatch(calm: $calm))
         }
     }
 }
@@ -458,17 +504,17 @@ struct Garland: View {
     let ink: Color
     var idle = false
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var calm = isCalm()
 
     private let C: [Color] = [Color(hex: 0xff5a5a), Color(hex: 0xffd23f), Color(hex: 0x45e08f), Color(hex: 0x5aa8ff), Color(hex: 0xff8ad8)]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce || lowPower || idle)) { ctx in
+        // блимає повільно: 15 кадрів досить; вимкнена гірлянда не малюється зовсім
+        let still = v == -1 || (v == 1 && pb == 0)
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduce || calm || idle || still)) { ctx in
             Canvas { g, size in draw(g, size, ctx.date.timeIntervalSinceReferenceDate) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
-            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
+        .modifier(CalmWatch(calm: $calm))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -499,7 +545,17 @@ struct Garland: View {
         return hi + (lo - hi) * k
     }
 
-    private func draw(_ g: GraphicsContext, _ size: CGSize, _ time: Double) {
+    /// Форма гірлянди: рахуємо, лише коли змінився розмір, а не в кожному кадрі
+    final class Geo {
+        var size: CGSize = .zero, padTop: CGFloat = -1
+        var wire = Path(), sockets = Path(), shines = Path()
+        var bulbs: [Path] = [], halos: [Path] = [], centers: [CGPoint] = []
+    }
+    @State private var geo = Geo()
+
+    private func build(_ size: CGSize) {
+        guard geo.size != size || geo.padTop != padTop else { return }
+        geo.size = size; geo.padTop = padTop
         let W = size.width, H = size.height
         let E = W - 34, L: CGFloat = 3, step: CGFloat = 25, y0: CGFloat = 4
         let T = max(0, padTop - 28), B = H - 36
@@ -510,7 +566,7 @@ struct Garland: View {
         wire.addPath(bot.path)
         wire.move(to: CGPoint(x: E, y: B + y0))
         wire.addCurve(to: CGPoint(x: E + 12, y: B + y0 + 14), control1: CGPoint(x: E + 8, y: B + y0), control2: CGPoint(x: E + 6, y: B + y0 + 12))
-        g.stroke(wire, with: .color(ink.opacity(0.45)), lineWidth: 1.4)
+        geo.wire = wire
 
         var pts: [CGPoint] = []
         var x = W - step / 2
@@ -518,9 +574,33 @@ struct Garland: View {
         x = L + step / 2
         while x < E - 6 { pts.append(CGPoint(x: x, y: bot.yAt(x))); x += step }
 
-        // ореоли
+        var sockets = Path(), shines = Path()
+        var bulbs: [Path] = [], halos: [Path] = [], centers: [CGPoint] = []
+        let r: CGFloat = 15
         for (i, p) in pts.enumerated() {
-            let c = C[i % C.count]
+            let rot = CGFloat((i * 37) % 17 - 8) * .pi / 180
+            let t = CGAffineTransform(translationX: p.x, y: p.y).rotated(by: rot)
+            sockets.addPath(Path(roundedRect: CGRect(x: -2.2, y: 0, width: 4.4, height: 4.4), cornerRadius: 1).applying(t))
+            shines.addPath(Path(ellipseIn: CGRect(x: -1.3 - 1.1, y: 8.4 - 2, width: 2.2, height: 4)).applying(t))
+            bulbs.append(Path(ellipseIn: CGRect(x: -4.2, y: 10.5 - 6.4, width: 8.4, height: 12.8)).applying(t))
+            let c = CGPoint(x: p.x, y: p.y + 10)
+            centers.append(c)
+            halos.append(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)))
+        }
+        geo.sockets = sockets; geo.shines = shines
+        geo.bulbs = bulbs; geo.halos = halos; geo.centers = centers
+    }
+
+    private func draw(_ g: GraphicsContext, _ size: CGSize, _ time: Double) {
+        build(size)
+        let E = size.width - 34, B = size.height - 36, y0: CGFloat = 4
+        g.stroke(geo.wire, with: .color(ink.opacity(0.45)), lineWidth: 1.4)
+
+        // ореоли
+        let grads = C.map { c in
+            Gradient(stops: [.init(color: c.opacity(0.9), location: 0), .init(color: c.opacity(0.35), location: 0.45), .init(color: c.opacity(0), location: 1)])
+        }
+        for i in geo.halos.indices {
             let d = -((Double(i) * 0.37).truncatingRemainder(dividingBy: 2.6))
             var a: Double
             switch v {
@@ -531,17 +611,14 @@ struct Garland: View {
             default: a = 0
             }
             if a <= 0.01 { continue }
-            let r: CGFloat = 15
-            let grad = Gradient(stops: [.init(color: c.opacity(0.9), location: 0), .init(color: c.opacity(0.35), location: 0.45), .init(color: c.opacity(0), location: 1)])
             var gg = g
             gg.opacity = a
-            gg.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y + 10 - r, width: 2 * r, height: 2 * r)),
-                    with: .radialGradient(grad, center: CGPoint(x: p.x, y: p.y + 10), startRadius: 0, endRadius: r))
+            gg.fill(geo.halos[i], with: .radialGradient(grads[i % C.count], center: geo.centers[i], startRadius: 0, endRadius: 15))
         }
-        // лампочки
-        for (i, p) in pts.enumerated() {
+        // лампочки: цоколі й відблиски однакові в усіх, тож по одному малюванню на всі
+        g.fill(geo.sockets, with: .color(ink.opacity(0.55)))
+        for i in geo.bulbs.indices {
             let d = -((Double(i) * 0.37).truncatingRemainder(dividingBy: 2.6))
-            let rot = Double((i * 37) % 17 - 8)
             var c = C[i % C.count]
             var a: Double = 1
             switch v {
@@ -549,18 +626,9 @@ struct Garland: View {
             case 1: a = pb == 0 ? 0.55 : pb == 1 ? 0.55 : 0.72; if pb == 0 { c = Color(hex: 0x6e7686) }
             default: c = Color(hex: 0x8a91a0); a = 0.7
             }
-            var lg = g
-            lg.translateBy(x: p.x, y: p.y)
-            lg.rotate(by: .degrees(rot))
-            lg.opacity = 1
-            lg.fill(Path(roundedRect: CGRect(x: -2.2, y: 0, width: 4.4, height: 4.4), cornerRadius: 1), with: .color(ink.opacity(0.55)))
-            var bl = lg
-            bl.opacity = a
-            bl.fill(Path(ellipseIn: CGRect(x: -4.2, y: 10.5 - 6.4, width: 8.4, height: 12.8)), with: .color(c))
-            var hl = lg
-            hl.opacity = 0.55
-            hl.fill(Path(ellipseIn: CGRect(x: -1.3 - 1.1, y: 8.4 - 2, width: 2.2, height: 4)), with: .color(.white))
+            g.fill(geo.bulbs[i], with: .color(c.opacity(a)))
         }
+        g.fill(geo.shines, with: .color(.white.opacity(0.55)))
         // розетка або павербанк
         let X = E + 12, Y = B + y0 + 8
         if v != 1 {

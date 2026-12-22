@@ -12,6 +12,7 @@ final class Notifier {
 
     private let c = UNUserNotificationCenter.current()
     private var chain: Task<Void, Never>? = nil
+    private var given: [String: String] = [:]   // що вже передано iOS: те саме вдруге не передаємо
     var status: UNAuthorizationStatus = .notDetermined
 
     func refreshStatus() async -> UNAuthorizationStatus {
@@ -124,9 +125,21 @@ final class Notifier {
             let pend = await c.pendingNotificationRequests()
             let stale = pend.map(\.identifier).filter { ($0.hasPrefix("lead-") || $0.hasPrefix("flip-")) && !keep.contains($0) }
             if !stale.isEmpty { c.removePendingNotificationRequests(withIdentifiers: stale) }
+            given = given.filter { keep.contains($0.key) }   // прибране доведеться додати знову
             guard store.setup, N.on else { return }
-            for r in reqs { try? await c.add(r) }
+            let there = Set(pend.map(\.identifier))
+            for r in reqs {
+                let sig = Notifier.sig(r)
+                if there.contains(r.identifier) && given[r.identifier] == sig { continue }
+                do { try await c.add(r); given[r.identifier] = sig } catch { given[r.identifier] = nil }
+            }
         }
+    }
+
+    /// усе, що видно в сповіщенні, і час: якщо не змінилося, передавати iOS удруге не треба
+    static func sig(_ r: UNNotificationRequest) -> String {
+        let at = r.content.userInfo["at"] as? Double ?? 0
+        return "\(Int(at))|" + r.content.title + "|" + r.content.body
     }
 
     /// що відкрити після дотику (графік і день) і коли сповіщення спрацює: nextTriggerDate() для інтервалу
@@ -216,10 +229,10 @@ final class Notifier {
         var out: [UNNotificationRequest] = []
         let now = Date()
         for p in store.S.profiles where p.on {
-            let map = store.dayMap(p.q)
-            for ch in Sched.changes(map, from: now, limit: 8) where ch.v != -1 {
+            let tr = store.track(p.q)
+            for ch in tr.changes(from: now, limit: 8) where ch.v != -1 {
                 if inQuiet(N.quiet, K.minute(ch.t)) { continue }
-                let after = Sched.nextChange(map, ch.t.addingTimeInterval(1))
+                let after = tr.next(ch.t)
                 let n = UNMutableNotificationContent()
                 n.sound = Notifier.switchSound
                 n.threadIdentifier = "flip-" + p.q
@@ -300,6 +313,7 @@ final class Notifier {
             let work = Task { @MainActor in
                 await Store.shared.load(background: true)
                 await Notifier.shared.flush()
+                Store.flushSave()
                 task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }

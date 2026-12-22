@@ -163,13 +163,14 @@ struct Root: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 // стан питаємо в UIApplication: phase у цьому довгому циклі може лишитися таким, як був під час запуску
-                if UIApplication.shared.applicationState == .active && store.sinceLoad > 120_000 { await store.load() }
+                guard UIApplication.shared.applicationState == .active else { continue }
+                if store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }
         .onChange(of: phase) { p in
             if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
-            if p == .background { Notifier.scheduleBG(); Live.sync(store) }
+            if p == .background { Notifier.scheduleBG(); Live.sync(store); Store.flushSave() }
         }
     }
 }
@@ -200,8 +201,8 @@ struct StatusShade: View {
     @EnvironmentObject var store: Store
     let height: CGFloat
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            let v = store.valAt(store.dayMap(store.cur.q), ctx.date)
+        TimelineView(Beat(60)) { ctx in
+            let v = store.track(store.cur.q).v(max(ctx.date, Date()))
             Theme.heroBG(v)
                 .frame(height: height)
                 .animation(.easeInOut(duration: 0.5), value: v)
