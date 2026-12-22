@@ -12,7 +12,8 @@ final class Notifier {
 
     private let c = UNUserNotificationCenter.current()
     private var chain: Task<Void, Never>? = nil
-    private var given: [String: String] = [:]   // що вже передано iOS: те саме вдруге не передаємо
+    private var given: [String: String] = [:]   // що вже передано iOS: те саме вдруге не передаємо…
+    private var givenAt = Date.distantPast      // …але раз на годину — все заново, про всяк випадок
     var status: UNAuthorizationStatus = .notDetermined
 
     func refreshStatus() async -> UNAuthorizationStatus {
@@ -127,6 +128,7 @@ final class Notifier {
             if !stale.isEmpty { c.removePendingNotificationRequests(withIdentifiers: stale) }
             given = given.filter { keep.contains($0.key) }   // прибране доведеться додати знову
             guard store.setup, N.on else { return }
+            if abs(Date().timeIntervalSince(givenAt)) > 3600 { given = [:]; givenAt = Date() }
             let there = Set(pend.map(\.identifier))
             for r in reqs {
                 let sig = Notifier.sig(r)
@@ -135,6 +137,9 @@ final class Notifier {
             }
         }
     }
+
+    /// передати iOS усі сповіщення заново (годинник перевели)
+    func resend(_ store: Store) { givenAt = .distantPast; reschedule(store) }
 
     /// усе, що видно в сповіщенні, і час: якщо не змінилося, передавати iOS удруге не треба
     static func sig(_ r: UNNotificationRequest) -> String {

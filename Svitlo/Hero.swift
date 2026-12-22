@@ -24,7 +24,7 @@ struct Hero: View {
         let _ = phase
         // весь блок — раз на хвилину; щосекунди змінюється лише відлік (CountdownLive)
         TimelineView(Beat(60)) { ctx in
-            content(now: max(ctx.date, Date()))
+            content(now: ctx.date.live)
         }
     }
 
@@ -56,6 +56,7 @@ struct Hero: View {
                         .modifier(FlipRise(tick: flip))
                         .accessibilityAddTraits(.isHeader)
                     CountdownLive(to: n?.t, width: width, on: !store.heroHidden)
+                        .id(store.clock)
                         .padding(.top, 12)
                     Text(nxText(v, n, now))
                         .font(AppFont.manrope(17, .bold))
@@ -286,14 +287,14 @@ struct CountdownLive: View {
     var body: some View {
         if let to {
             TimelineView(Beat(1, on: on)) { ctx in
-                Countdown(text: CountdownLive.text(to, ctx.date), width: width)
+                Countdown(text: CountdownLive.text(to, ctx.date.live), width: width)
             }
         } else {
             Countdown(text: "—", width: width)
         }
     }
     static func text(_ to: Date, _ now: Date) -> String {
-        let s = max(0, Int(to.timeIntervalSince(now)))
+        let s = max(0, Int(to.timeIntervalSince(now).rounded(.up)))
         return "\(s / 3600):\(pad((s / 60) % 60)):\(pad(s % 60))"
     }
 }

@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UserNotifications
 import WidgetKit
 @testable import Svitlo
@@ -134,6 +135,7 @@ final class LogicTests: XCTestCase {
 
     /// якщо UserDefaults порожні (наприклад, до першого розблокування), дані читаються з запасного файлу
     func testBackupFileRestores() throws {
+        Store.flushSave()   // програма сама могла щойно поставити запис у чергу
         var saved = Saved()
         saved.profiles = [Profile(id: "x", name: "Батьки", q: "4.2")]
         let data = try JSONEncoder().encode(saved)
@@ -412,4 +414,49 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(L.map(\.date), L.map(\.date).sorted())
     }
     private func SvitloTL(_ d: Doc) -> [Entry] { timeline(d, [("3.1", "Дім")], stale: false).entries }
+
+    /// збереження йде у фоновій черзі: останній стан має бути записаний, і саме останній
+    func testSaveKeepsLastState() {
+        Store.flushSave()
+        let ud = UserDefaults.standard, old = ud.data(forKey: "svitlo.v1"), oldFile = try? Data(contentsOf: Store.backupURL)
+        defer {
+            if let old { ud.set(old, forKey: "svitlo.v1") } else { ud.removeObject(forKey: "svitlo.v1") }
+            if let oldFile { try? oldFile.write(to: Store.backupURL) }
+        }
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        for i in 1...20 { s.S.profiles[0].name = "Дім \(i)"; s.save() }
+        Store.flushSave()
+        XCTAssertEqual(Store.readSaved()?.profiles.first?.name, "Дім 20")
+        XCTAssertEqual(Store.readSaved()?.data?.today?.date, d1)
+    }
+
+    func testTapOpensRightSchedule() {
+        let two = [Profile(id: "a", name: "Дім", q: "3.1"), Profile(id: "b", name: "Батьки", q: "4.2")]
+        let s = store(doc([d1: ["3.1": [], "4.2": []]]), profiles: two)
+        s.ob = nil
+        AppLinks.openNotif(id: "lead-b-x", profile: "b", day: d1, s)
+        XCTAssertEqual(s.S.active, "b"); XCTAssertEqual(s.selDay, 1); XCTAssertEqual(s.view, "today")
+        AppLinks.openQueue("3.1", "Дім", s)
+        XCTAssertEqual(s.S.active, "a"); XCTAssertEqual(s.selDay, 0)
+        AppLinks.openQueue("6.2", "", s)
+        XCTAssertEqual(s.S.active, "a", "черги немає в «Моїх графіках» — нічого не перемикаємо")
+        Store.flushSave()
+    }
+
+    /// перелік змін відповідає похвилинному стану й для сповіщень «дали / вимкнули»
+    func testFlipsAcrossMidnight() {
+        let s = store(doc([d1: ["3.1": [[1320, 1440]]], d2: ["3.1": [[0, 120]]]]), lead: 0)
+        let F = Notifier.shared.buildLead(s).filter { $0.identifier.hasPrefix("flip-") }
+        XCTAssertEqual(F.filter { $0.content.title.hasSuffix("світло вимкнули") }.count, 1, "опівночі нічого не вимикають удруге")
+        XCTAssertTrue(F.contains { $0.content.title.hasSuffix("світло вимкнули") && $0.content.body.contains("02:00 (4 год)") })
+    }
+
+    /// на сьогодні графіка немає, на завтра є: опівночі не «світло дали», перша зміна — саме відключення
+    func testUnknownThenKnownDay() {
+        let tr = Track(Sched.dayMap(doc([d1: ["3.1": [[600, 840]]]]), "3.1")), now = Date()
+        XCTAssertEqual(tr.v(now), -1)
+        XCTAssertEqual(tr.next(now)?.t, K.at(d1, 600))
+        XCTAssertEqual(tr.changes(from: now, limit: 8).map(\.v), [1, 0, -1])
+        XCTAssertNil(Track(Sched.dayMap(doc([d1: ["3.1": []]]), "3.1")).next(now))
+    }
 }

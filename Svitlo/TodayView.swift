@@ -9,7 +9,7 @@ struct TodayView: View {
 
     var body: some View {
         TimelineView(Beat(60)) { ctx in
-            content(ctx.date)
+            content(ctx.date.live)
         }
         .sheet(isPresented: Binding(get: { shareItems != nil }, set: { if !$0 { shareItems = nil } })) {
             ShareSheet(items: shareItems ?? [])

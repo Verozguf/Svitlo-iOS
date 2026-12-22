@@ -115,4 +115,26 @@ final class SwipeTests: XCTestCase {
         let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Код скопійовано'")).firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 4), "Після копіювання немає підказки")
     }
+
+    private func ticks(_ app: XCUIApplication, _ msg: String) {
+        let c = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Залишилося '")).firstMatch
+        XCTAssertTrue(c.waitForExistence(timeout: 10), "Немає відліку: " + msg)
+        let was = c.label
+        let r = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", was), object: c)], timeout: 6)
+        XCTAssertEqual(r, .completed, "Відлік стоїть на «\(was)»: " + msg)
+    }
+
+    /// Відлік іде одразу, після прокрутки вниз і назад (там він спиняється) і після згортання програми
+    func testCountdownKeepsTicking() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["heroName"].waitForExistence(timeout: 20))
+        ticks(app, "після запуску")
+        for _ in 0..<4 { app.swipeUp() }
+        for _ in 0..<6 { app.swipeDown() }
+        ticks(app, "після прокрутки")
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        app.activate()
+        ticks(app, "після повернення в програму")
+    }
 }

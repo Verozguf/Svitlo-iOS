@@ -11,7 +11,7 @@ struct ProfilesView: View {
 
     var body: some View {
         TimelineView(Beat(60)) { ctx in
-            let now = ctx.date
+            let now = ctx.date.live
             let tk = K.key(now)
             VStack(alignment: .leading, spacing: 0) {
                 H2(t: "Мої графіки")

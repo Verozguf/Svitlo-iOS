@@ -32,6 +32,15 @@ struct Beat: TimelineSchedule {
     }
 }
 
+extension Date {
+    /// Час для екрана. TimelineView після повернення в програму може ще раз віддати старий момент — беремо справжній;
+    /// якщо ж він на мить випередив годинник (будильник рівно на початку хвилини) — його
+    var live: Date {
+        let d = Date()
+        return self > d && timeIntervalSince(d) < 1 ? self : d
+    }
+}
+
 // MARK: - Смужка доби
 
 enum BarSize { case hero, big, sm, normal
@@ -93,8 +102,8 @@ struct Bar: View {
                             .fill(Color(hex: 0x111111))
                             .frame(width: 4, height: size.h + 4)
                             .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 2))
-                            .offset(x: CGFloat(K.minute(ctx.date)) / 1440 * w - 2, y: -2)
-                            .animation(.easeInOut(duration: 0.6), value: K.minute(ctx.date))
+                            .offset(x: CGFloat(K.minute(ctx.date.live)) / 1440 * w - 2, y: -2)
+                            .animation(.easeInOut(duration: 0.6), value: K.minute(ctx.date.live))
                     }
                 }
             }

@@ -27,6 +27,7 @@ final class Store: ObservableObject {
     @Published var ob: String? = nil         // "first" | "add" | nil
     @Published var obFind = false
     @Published var scrollTopTick = 0
+    @Published var clock = 0                 // +1, коли годинник телефона перевели
     @Published var heroHidden = false        // верхній блок за екраном: сніг і гірлянду не малюємо
     @Published var notifStatus: Int = 0      // 0 не питали, 1 дозволено, 2 заборонено
     /// розетка Tapo вдома (сервер, /api/power); nil — не налаштовано
@@ -373,6 +374,7 @@ final class Store: ObservableObject {
         S.profiles.swapAt(i, i - 1)
         save()
         Notifier.shared.reschedule(self)
+        Live.sync(self)   // «дім» тепер інший: стан удома на екрані блокування — лише для нього
     }
 
     func deleteProfile(_ id: String) {

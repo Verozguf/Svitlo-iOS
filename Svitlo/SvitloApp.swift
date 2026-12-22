@@ -168,9 +168,23 @@ struct Root: View {
                 Live.sync(store)
             }
         }
+        .modifier(ClockWatch())
         .onChange(of: phase) { p in
             if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store); Store.flushSave() }
+        }
+    }
+}
+
+/// Годинник телефона перевели: екрани перерахувати, а сповіщення передати iOS заново
+/// (вони відлічують час від моменту передачі)
+struct ClockWatch: ViewModifier {
+    @EnvironmentObject var store: Store
+    func body(content: Content) -> some View {
+        content.onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange).receive(on: DispatchQueue.main)) { _ in
+            store.clock += 1
+            Notifier.shared.resend(store)
+            Live.sync(store)
         }
     }
 }
@@ -202,7 +216,7 @@ struct StatusShade: View {
     let height: CGFloat
     var body: some View {
         TimelineView(Beat(60)) { ctx in
-            let v = store.track(store.cur.q).v(max(ctx.date, Date()))
+            let v = store.track(store.cur.q).v(ctx.date.live)
             Theme.heroBG(v)
                 .frame(height: height)
                 .animation(.easeInOut(duration: 0.5), value: v)

@@ -168,7 +168,7 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? 
         return (q: x.0, name: x.1, map: m, tr: Track(m))
     }
     var points: [Date] = [now]
-    for p in plans { points += p.tr.changes(from: now, limit: 8).map(\.t) }
+    for p in plans { points += p.tr.ch.filter { $0.t > now }.prefix(8).map(\.t) }
     if steps {
         let m5 = (now.timeIntervalSince1970 / 300).rounded(.down) * 300
         for i in 1...72 where i <= 24 || i % 2 == 0 { points.append(Date(timeIntervalSince1970: m5 + Double(i) * 300)) }

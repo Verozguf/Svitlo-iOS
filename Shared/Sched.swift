@@ -22,13 +22,26 @@ struct Track {
     }
 
     func v(_ now: Date) -> Int { ch.last(where: { $0.t <= now })?.v ?? -1 }
-    func next(_ now: Date) -> Change? { ch.first(where: { $0.t > now }) }
+    /// Найближча справжня зміна. Початок першого відомого дня зі світлом — не «світло дали»:
+    /// до нього графіка просто не було, тож такого сповіщення бути не має.
+    func next(_ now: Date) -> Change? {
+        let c = v(now)
+        for i in ch.indices where ch[i].t > now && ch[i].v != c {
+            if ch[i].v == 0 && (i == 0 || ch[i - 1].v == -1) { continue }
+            return ch[i]
+        }
+        return nil
+    }
     /// відколи триває нинішній стан; якщо невідомо або понад 48 год тому — 12 годин тому
     func prev(_ now: Date) -> Date {
         if let c = ch.last(where: { $0.t <= now }), now.timeIntervalSince(c.t) <= 48 * 3600 { return c.t }
         return now.addingTimeInterval(-12 * 3600)
     }
-    func changes(from now: Date, limit: Int) -> [Change] { Array(ch.filter { $0.t > now }.prefix(limit)) }
+    func changes(from now: Date, limit: Int) -> [Change] {
+        var out: [Change] = [], t = now
+        while out.count < limit, let n = next(t) { out.append(n); t = n.t }
+        return out
+    }
 }
 
 // Розрахунок стану за графіком — спільний для програми, віджетів і Live Activity (як dayMap/valAt/nextChange на сайті).

@@ -560,7 +560,7 @@ struct PowerView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         TimelineView(Beat(60)) { ctx in
-            content(ctx.date)
+            content(ctx.date.live)
         }
     }
     @ViewBuilder private func content(_ now: Date) -> some View {
