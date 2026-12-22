@@ -93,6 +93,51 @@ enum Sched {
         return out
     }
 
+    // MARK: порівняння графіків
+
+    /// Відключення за порядком, без порожніх; ті, що торкаються, — разом
+    static func merged(_ x: [[Int]]) -> [[Int]] {
+        var out: [[Int]] = []
+        for o in x.filter({ $0.count == 2 && $0[1] > $0[0] }).sorted(by: { $0[0] < $1[0] }) {
+            if let l = out.last, o[0] <= l[1] { out[out.count - 1][1] = max(l[1], o[1]) } else { out.append(o) }
+        }
+        return out
+    }
+    /// Години, які є в a, але яких немає в b
+    static func minus(_ a: [[Int]], _ b: [[Int]]) -> [[Int]] {
+        let cut = merged(b)
+        var out: [[Int]] = []
+        for o in merged(a) {
+            var s = o[0]
+            for c in cut where c[1] > s && c[0] < o[1] {
+                if c[0] > s { out.append([s, c[0]]) }
+                s = max(s, c[1])
+            }
+            if s < o[1] { out.append([s, o[1]]) }
+        }
+        return out
+    }
+    static func hours(_ x: [[Int]]) -> String { x.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ") }
+    static func total(_ x: [[Int]]) -> Int { merged(x).reduce(0) { $0 + $1[1] - $1[0] } }
+
+    /// «Додали відключення 14:00–16:00, прибрали 18:00–20:00»; nil — нема з чим порівняти або нічого не змінилося
+    static func diffText(was: [[Int]], off: [[Int]]) -> String? {
+        if was.isEmpty { return nil }
+        let add = minus(off, was), del = minus(was, off)
+        if add.isEmpty && del.isEmpty { return nil }
+        if del.isEmpty { return "Додали відключення " + hours(add) }
+        if add.isEmpty { return "Прибрали відключення " + hours(del) }
+        return "Додали відключення " + hours(add) + ", прибрали " + hours(del)
+    }
+    /// «Завтра без світла 2 год, на 3 год менше, ніж сьогодні»
+    static func tomorrowText(today: [[Int]], tomorrow: [[Int]]) -> String {
+        let a = total(today), b = total(tomorrow)
+        if b == 0 { return a == 0 ? "Завтра відключень немає, як і сьогодні" : "Завтра відключень немає, а сьогодні без світла " + durM(a) }
+        let head = "Завтра без світла " + durM(b)
+        if a == b { return head + ", як і сьогодні" }
+        return head + ", на " + durM(abs(a - b)) + (b < a ? " менше" : " більше") + ", ніж сьогодні"
+    }
+
     /// «Світло є» / «Світла немає» / «Графіка немає»
     static func label(_ v: Int) -> String { v == 0 ? "Світло є" : v == 1 ? "Світла немає" : "Графіка немає" }
 

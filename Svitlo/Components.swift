@@ -130,6 +130,7 @@ struct Stripes: View {
 struct Seg<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var sel: T
+    var dot: T? = nil      // крапка «нове» на цьому пункті
     var onChange: ((T) -> Void)? = nil
     @Namespace private var ns
 
@@ -148,6 +149,9 @@ struct Seg<T: Hashable>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if dot == it.0 { Circle().fill(Theme.y).frame(width: 9, height: 9).padding(7) }
+                        }
                         .background {
                             if sel == it.0 {
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -158,6 +162,7 @@ struct Seg<T: Hashable>: View {
                         }
                 }
                 .buttonStyle(Press())
+                .accessibilityLabel(dot == it.0 ? it.1 + ", новий графік" : it.1)
             }
         }
         .padding(4)

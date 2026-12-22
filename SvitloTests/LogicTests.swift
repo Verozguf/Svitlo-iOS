@@ -248,4 +248,33 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(s.sourceLabel("3.1", tm)?.contains("із сьогоднішньою датою"), true)
         XCTAssertEqual(s.sourceLabel("3.1", t)?.contains("із сьогоднішньою датою"), false)
     }
+
+    func testScheduleDiff() {
+        XCTAssertEqual(Sched.minus([[600, 840]], [[660, 720]]), [[600, 660], [720, 840]])
+        XCTAssertEqual(Sched.diffText(was: [[1080, 1200]], off: [[840, 960]]), "Додали відключення 14:00–16:00, прибрали 18:00–20:00")
+        XCTAssertEqual(Sched.diffText(was: [[600, 720]], off: [[600, 780]]), "Додали відключення 12:00–13:00")
+        XCTAssertEqual(Sched.diffText(was: [[600, 720]], off: []), "Прибрали відключення 10:00–12:00")
+        XCTAssertNil(Sched.diffText(was: [], off: [[600, 720]]), "немає попереднього графіка — нема з чим порівняти")
+        XCTAssertNil(Sched.diffText(was: [[600, 720]], off: [[600, 660], [660, 720]]), "ті самі години, лише розбиті")
+    }
+
+    func testTomorrowText() {
+        XCTAssertEqual(Sched.tomorrowText(today: [[600, 900]], tomorrow: [[1080, 1200]]), "Завтра без світла 2 год, на 3 год менше, ніж сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [], tomorrow: [[0, 90]]), "Завтра без світла 1 год 30 хв, на 1 год 30 хв більше, ніж сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [[0, 60]], tomorrow: [[60, 120]]), "Завтра без світла 1 год, як і сьогодні")
+        XCTAssertEqual(Sched.tomorrowText(today: [[0, 60]], tomorrow: []), "Завтра відключень немає, а сьогодні без світла 1 год")
+    }
+
+    func testTomorrowDot() {
+        let t = K.key(Date()), tm = K.key(K.addDays(Date(), 1))
+        let s = store(doc([t: ["3.1": []], tm: ["3.1": [[600, 720]]]]))
+        s.seenTomorrow = [:]
+        XCTAssertTrue(s.tomorrowIsNew("3.1"))
+        s.markTomorrowSeen("3.1")
+        XCTAssertFalse(s.tomorrowIsNew("3.1"))
+        s.S.data = doc([t: ["3.1": []], tm: ["3.1": [[600, 780]]]])
+        XCTAssertTrue(s.tomorrowIsNew("3.1"), "графік змінився — знову нове")
+        s.S.data = doc([t: ["3.1": []]])
+        XCTAssertFalse(s.tomorrowIsNew("3.1"), "графіка на завтра немає — крапки немає")
+    }
 }

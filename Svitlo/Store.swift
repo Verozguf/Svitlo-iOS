@@ -9,6 +9,7 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var S: Saved
+    @Published var seenTomorrow = UserDefaults.standard.dictionary(forKey: "seenTomorrow") as? [String: String] ?? [:]
     @Published var setup: Bool
     @Published var loadErr: String? = nil
     @Published var loading = false
@@ -114,6 +115,23 @@ final class Store: ObservableObject {
     // MARK: графік
 
     func dayMap(_ q: String) -> [String: DayM] { Sched.dayMap(S.data, q) }
+
+    /// Завтрашній графік черги одним рядком (дата + години); nil — ще не опубліковано
+    func tomorrowKey(_ q: String) -> String? {
+        let k = K.key(K.addDays(Date(), 1))
+        guard let m = dayMap(q)[k] else { return nil }
+        return k + " " + Sched.hours(Sched.merged(m.off))
+    }
+    /// Чи є завтрашній графік, якого ще не бачили на вкладці «Завтра»
+    func tomorrowIsNew(_ q: String) -> Bool {
+        guard let k = tomorrowKey(q) else { return false }
+        return seenTomorrow[q] != k
+    }
+    func markTomorrowSeen(_ q: String) {
+        guard let k = tomorrowKey(q), seenTomorrow[q] != k else { return }
+        seenTomorrow[q] = k
+        UserDefaults.standard.set(seenTomorrow, forKey: "seenTomorrow")
+    }
 
     /// Звідки взято графік черги q на день dk — для підпису під смугою дня
     func sourceLabel(_ q: String, _ dk: String) -> String? {

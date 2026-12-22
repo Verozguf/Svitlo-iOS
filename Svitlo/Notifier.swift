@@ -228,6 +228,7 @@ final class Notifier {
                 } else if let b = sb[k], b.sig != v.sig && N.chg {
                     n.title = label(p) + ": графік змінено"
                     n.body = (date == today ? "Сьогодні" : date == tmr ? "Завтра" : date) + " " + list + "."
+                        + " Було: " + (b.off.isEmpty ? "без відключень" : Sched.hours(b.off)) + "."
                     id = "chg-" + p.q + "-" + date
                 } else { continue }
                 var trig: UNNotificationTrigger? = nil

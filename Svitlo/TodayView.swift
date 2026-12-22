@@ -26,8 +26,13 @@ struct TodayView: View {
 
         VStack(alignment: .leading, spacing: 0) {
             DispView(p: p, d: d)
-            Seg(items: [(-1, "Вчора"), (0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay) { _ in store.animTick += 1 }
+            Seg(items: [(-1, "Вчора"), (0, "Сьогодні"), (1, "Завтра")], sel: $store.selDay,
+                dot: store.selDay != 1 && store.tomorrowIsNew(p.q) ? 1 : nil) { _ in store.animTick += 1 }
                 .padding(.vertical, 10)
+                // відкрили «Завтра» (або графік оновився, поки вона відкрита) — цей графік уже бачили
+                .task(id: "\(store.selDay) \(p.q) \(store.tomorrowKey(p.q) ?? "")") {
+                    if store.selDay == 1 { store.markTomorrowSeen(p.q) }
+                }
             Mute(t: K.fdate(d) + (m?.shifted == true ? " · графік змінено" : ""))
             if let src = store.sourceLabel(p.q, K.key(d)) {
                 Text(src).font(AppFont.manrope(13, .bold)).foregroundColor(Theme.mute)
@@ -51,6 +56,7 @@ struct TodayView: View {
                         .accessibilityElement(children: .combine)
                 }
                 .padding(.top, 16).padding(.bottom, 6)
+                DayNotes(m: m, today: store.selDay == 1 ? map[K.key(now)] : nil)
                 let nm = store.selDay == 0 ? K.minute(now) : store.selDay < 0 ? 1440 : -1
                 VStack(spacing: 0) {
                     ForEach(Array(P.enumerated()), id: \.offset) { i, x in
@@ -97,6 +103,28 @@ struct TodayView: View {
 
     private func shareImage() {
         if let img = ShareImage.make(store) { shareItems = [img] } else { shareItems = [store.shareText()] }
+    }
+}
+
+/// Під підсумком дня: завтра проти сьогодні і що саме змінилося в графіку
+struct DayNotes: View {
+    let m: DayM
+    let today: DayM?      // є лише на вкладці «Завтра»
+
+    var body: some View {
+        let cmp = today.map { Sched.tomorrowText(today: $0.off, tomorrow: m.off) }
+        let diff = Sched.diffText(was: m.was, off: m.off)
+        VStack(alignment: .leading, spacing: 4) {
+            if let cmp { line(cmp) }
+            if let diff { line("Графік змінено. " + diff) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, cmp == nil && diff == nil ? 0 : 6)
+    }
+
+    private func line(_ t: String) -> some View {
+        Text(t + ".").font(AppFont.manrope(15, .bold)).foregroundColor(Theme.ink)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
