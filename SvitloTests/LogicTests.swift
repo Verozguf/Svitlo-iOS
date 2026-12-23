@@ -503,4 +503,28 @@ final class LogicTests: XCTestCase {
         s.S.data = try srv("pixel", ok: now, [(0, "today", [])], source: "x", now: now)
         XCTAssertEqual(s.sourceLabel("3.1", K.key(now))?.contains("запасне джерело"), true)
     }
+
+    /// увечері дивилися «Завтра», а програму відкрили вже наступного дня
+    func testNewDayReturnsToToday() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        s.dayKey = K.key(Date()); s.selDay = 1
+        XCTAssertFalse(s.dayRolled(), "той самий день — вкладка лишається")
+        XCTAssertEqual(s.selDay, 1)
+        s.dayKey = K.key(K.addDays(Date(), -1))
+        XCTAssertTrue(s.dayRolled())
+        XCTAssertEqual(s.selDay, 0)
+        XCTAssertFalse(s.dayRolled())
+        // сповіщення про завтра, торкнуте нового дня, відкриває саме «Завтра»
+        s.dayKey = K.key(K.addDays(Date(), -1))
+        AppLinks.openNotif(id: "tmr-3.1-" + d1, profile: "a", day: d1, s)
+        XCTAssertEqual(s.selDay, 1)
+        XCTAssertFalse(s.dayRolled())
+        XCTAssertEqual(s.selDay, 1)
+    }
+
+    func testShareImageTomorrow() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        XCTAssertNotNil(ShareImage.make(s))
+        XCTAssertNotEqual(ShareImage.make(s, tomorrow: true)?.pngData(), ShareImage.make(s)?.pngData())
+    }
 }

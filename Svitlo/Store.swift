@@ -21,6 +21,18 @@ final class Store: ObservableObject {
     @Published var toastID = 0
     @Published var view = "today"
     @Published var selDay = 0
+    /// який день був «сьогодні», коли екран востаннє дивився на годинник
+    var dayKey = K.key(Date())
+
+    /// Настав новий день. «Завтра», відкрите ввечері, вранці означало б уже інший день, тож повертаємо «Сьогодні».
+    @discardableResult
+    func dayRolled(_ now: Date = Date()) -> Bool {
+        let k = K.key(now)
+        guard k != dayKey else { return false }
+        dayKey = k
+        if selDay != 0 { selDay = 0; animTick += 1 }
+        return true
+    }
     /// лічильник «анімувати списки й смужки» (перший показ, зміна дня чи графіка)
     @Published var animTick = 0
     @Published var swapDir: CGFloat = 0

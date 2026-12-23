@@ -46,6 +46,7 @@ enum AppLinks {
         }
         if id.hasPrefix("sign-") { store.show("notif"); return }
         if let profile, store.S.profiles.contains(where: { $0.id == profile }) { store.selectProfile(profile) }
+        store.dayRolled()   // інакше перехід на «Завтра» скинуло б повернення в програму нового дня
         store.selDay = day == K.key(K.addDays(Date(), 1)) ? 1 : 0
         store.show("today")
         store.scrollTopTick += 1

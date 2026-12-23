@@ -94,7 +94,7 @@ struct TodayView: View {
     }
 
     private func shareImage() {
-        if let img = ShareImage.make(store) { shareItems = [img] } else { shareItems = [store.shareText()] }
+        if let img = ShareImage.make(store, tomorrow: store.selDay == 1 && store.dayMap(store.cur.q)[K.key(K.addDays(Date(), 1))] != nil) { shareItems = [img] } else { shareItems = [store.shareText()] }
     }
 }
 
@@ -284,8 +284,29 @@ struct EmptyDay: View {
     let tomorrow: Bool
     var yesterday = false
     var body: some View {
+        // графіка взагалі ще немає на телефоні: це не «не опубліковано»
+        if store.S.data == nil { nothing } else { notYet }
+    }
+
+    private var nothing: some View {
+        let wait = store.loadErr == nil
+        return VStack(spacing: 8) {
+            if wait { ProgressView().frame(height: 44) }
+            Text(wait ? "Завантажую графік…" : "Не вдалося завантажити графік")
+                .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
+            if !wait {
+                Text("Перевірте інтернет. Щойно зв’язок з’явиться, програма спробує ще раз сама.")
+                    .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                    .multilineTextAlignment(.center).frame(maxWidth: 280)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    private var notYet: some View {
         let n = store.S.notif
-        VStack(spacing: 8) {
+        return VStack(spacing: 8) {
             SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
             Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
                 .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)

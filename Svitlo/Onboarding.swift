@@ -82,6 +82,7 @@ struct Onboarding: View {
                                 }
                                 .buttonStyle(Press())
                                 .id("q-" + q)
+                                .accessibilityAddTraits(on ? .isSelected : [])
                             }
                         }
 
@@ -206,6 +207,9 @@ final class AddrFinder: ObservableObject {
     @Published var busy: String? = nil
     @Published var err: String? = nil
     @Published var res: [String]? = nil
+    /// що не вдалося через зв'язок: для кнопки «Спробувати ще раз»
+    enum Fail: Equatable { case search(String), street(Named), house(String) }
+    @Published var fail: Fail? = nil
     private var task: Task<Void, Never>? = nil
     private static var cache: [String: Data] = [:]
 
@@ -227,34 +231,35 @@ final class AddrFinder: ObservableObject {
         task = Task {
             try? await Task.sleep(nanoseconds: 280_000_000)
             if Task.isCancelled { return }
+            fail = nil
             do {
                 if kind == "s" {
-                    if q.count < 2 { sl = []; return }
+                    if q.count < 2 { sl = []; err = nil; return }
                     let l = try await get("settlements?term=" + enc(q), [Named].self)
                     if Task.isCancelled { return }
                     sl = l; err = l.isEmpty ? "Нічого не знайдено. Спробуйте коротше, наприклад «Хмельн»." : nil
                 } else {
                     guard let s = set else { return }
-                    if q.isEmpty { tl = []; return }
+                    if q.isEmpty { tl = []; err = nil; return }
                     let l = try await get("streets?sid=\(s.id)&term=" + enc(q), [Named].self)
                     if Task.isCancelled { return }
                     tl = l; err = l.isEmpty ? "Вулицю не знайдено. Введіть лише назву, без «вул.»" : nil
                 }
             } catch {
-                if !Task.isCancelled { err = "Сайт обленерго зараз не відповідає. Спробуйте пізніше або виберіть чергу вручну." }
+                if !Task.isCancelled { err = "Сайт обленерго зараз не відповідає. Спробуйте пізніше або виберіть чергу вручну."; fail = .search(kind) }
             }
         }
     }
 
     func pickStreet(_ s: Named) async {
-        st = s; busy = "Завантажую будинки…"; err = nil
+        st = s; busy = "Завантажую будинки…"; err = nil; fail = nil
         do {
             let l = try await get("houses?stid=\(s.id)", [String].self)
             if st?.id != s.id { return }   // тим часом вибрали іншу вулицю
             houses = l
         } catch {
             if st?.id != s.id { return }
-            err = "Не вдалося отримати список будинків. Спробуйте ще раз."
+            err = "Не вдалося отримати список будинків."; fail = .street(s)
         }
         busy = nil
     }
@@ -264,7 +269,7 @@ final class AddrFinder: ObservableObject {
     struct QA: Codable { let queues: [String]? }
     func pickHouse(_ h: String) async -> String? {
         guard let s = st else { return nil }
-        house = h; hq = h; res = nil; busy = "Шукаю чергу…"; err = nil
+        house = h; hq = h; res = nil; busy = "Шукаю чергу…"; err = nil; fail = nil
         defer { if same(s, h) { busy = nil } }
         do {
             let r = try await get("queue?stid=\(s.id)&house=" + enc(h), QA.self)
@@ -273,7 +278,7 @@ final class AddrFinder: ObservableObject {
             return res?.first
         } catch {
             guard same(s, h) else { return nil }
-            err = "Сайт обленерго зараз не відповідає. Спробуйте пізніше або виберіть чергу вручну."
+            err = "Сайт обленерго зараз не відповідає. Спробуйте пізніше або виберіть чергу вручну."; fail = .house(h)
             return nil
         }
     }
@@ -298,7 +303,7 @@ struct AddrView: View {
                 list(af.sl) { s in af.set = s; af.err = nil }
             } else if let s = af.set {
                 lbl("Населений пункт", first: true)
-                pick(s.text) { af.set = nil; af.st = nil; af.houses = nil; af.house = nil; af.res = nil; af.busy = nil; af.tq = ""; af.hq = "" }
+                pick(s.text) { af.set = nil; af.st = nil; af.houses = nil; af.house = nil; af.res = nil; af.busy = nil; af.err = nil; af.tl = []; af.tq = ""; af.hq = "" }
             }
             if af.set != nil && af.st == nil {
                 lbl("Вулиця")
@@ -316,14 +321,7 @@ struct AddrView: View {
                 Flow(spacing: 6) {
                     ForEach(Array(H.prefix(40)), id: \.self) { h in
                         let on = h == af.house
-                        Button {
-                            Task {
-                                if let q = await af.pickHouse(h), let st = af.st {
-                                    let short = st.text.replacingOccurrences(of: #"\s*\(.*\)\s*$"#, with: "", options: .regularExpression)
-                                    found(q, short + ", " + h)
-                                }
-                            }
-                        } label: {
+                        Button { choose(h) } label: {
                             Text(h).font(AppFont.manrope(16, .extraBold))
                                 .foregroundColor(on ? Theme.y : (dark ? Theme.onInk : ink))
                                 .padding(.horizontal, 10).frame(minWidth: 52, minHeight: 44)
@@ -340,7 +338,14 @@ struct AddrView: View {
                 HStack(spacing: 6) { ProgressView().tint(Theme.onInk).scaleEffect(0.8); Text(b) }
                     .font(AppFont.manrope(16, .bold)).padding(.top, 10)
             }
-            if let e = af.err { Text(e).font(AppFont.manrope(16, .bold)).padding(.top, 10) }
+            if let e = af.err {
+                Text(e).font(AppFont.manrope(16, .bold)).padding(.top, 10)
+                if let f = af.fail {
+                    Button("Спробувати ще раз") { again(f) }
+                        .font(AppFont.manrope(16, .bold)).underline()
+                        .frame(minHeight: 44).buttonStyle(.plain)
+                }
+            }
             if let r = af.res { result(r).padding(.top, 12) }
             Button("Сховати пошук", action: close)
                 .font(AppFont.manrope(16, .bold)).underline()
@@ -351,6 +356,23 @@ struct AddrView: View {
         .padding(14)
         .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.bottom, 16)
+    }
+
+    private func choose(_ h: String) {
+        Task {
+            if let q = await af.pickHouse(h), let st = af.st {
+                let short = st.text.replacingOccurrences(of: #"\s*\(.*\)\s*$"#, with: "", options: .regularExpression)
+                found(q, short + ", " + h)
+            }
+        }
+    }
+
+    private func again(_ f: AddrFinder.Fail) {
+        switch f {
+        case .search(let k): af.search(k)
+        case .street(let s): Task { await af.pickStreet(s) }
+        case .house(let h): choose(h)
+        }
     }
 
     private func lbl(_ t: String, first: Bool = false) -> some View {
