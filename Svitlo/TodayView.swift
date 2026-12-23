@@ -384,7 +384,7 @@ struct SrcCard: View {
                     if let st = stale() {
                         Text(st).font(AppFont.manrope(14, .extraBold)).foregroundColor(Theme.red)
                     }
-                    (Text(updText()) + Text(store.S.data?.via == "hoe" ? " Зараз — напряму із сайту обленерго." : "").foregroundColor(Theme.mute))
+                    (Text(updText()) + Text(store.S.data?.via == "pixel" ? " Сайт обленерго зараз не відповідає, тому графік — із запасного джерела." : "").foregroundColor(Theme.mute))
                         .font(AppFont.manrope(14, .medium))
                 }
                 Button(action: refresh) {
@@ -410,7 +410,7 @@ struct SrcCard: View {
     }
 
     private func srcText() -> AttributedString {
-        var s = (try? AttributedString(markdown: "Дані: [hoe.com.ua](https://hoe.com.ua/page/pogodinni-vidkljuchennja) через відкритий проєкт [Pixel-Svitla](https://github.com/KUB-Corporation/Pixel-Svitla); якщо він не оновлюється, програма бере графік прямо із сайту обленерго. Офіційне джерело — сайт Хмельницькобленерго.")) ?? AttributedString("")
+        var s = (try? AttributedString(markdown: "Дані: [hoe.com.ua](https://hoe.com.ua/page/pogodinni-vidkljuchennja), офіційний сайт Хмельницькобленерго. Якщо він не відповідає, графік береться з відкритого проєкту [Pixel-Svitla](https://github.com/KUB-Corporation/Pixel-Svitla).")) ?? AttributedString("")
         for r in s.runs where r.link != nil { s[r.range].underlineStyle = .single }
         return s
     }

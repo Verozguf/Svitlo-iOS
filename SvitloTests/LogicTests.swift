@@ -459,4 +459,48 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(tr.changes(from: now, limit: 8).map(\.v), [1, 0, -1])
         XCTAssertNil(Track(Sched.dayMap(doc([d1: ["3.1": []]]), "3.1")).next(now))
     }
+
+    // MARK: сервер мовчить
+
+    private func srv(_ via: String?, ok: Date, _ days: [(Int, String, [[Int]])], source: String, now: Date) throws -> Doc {
+        let iso = ISO8601DateFormatter().string(from: ok)
+        let parts = days.map { n, name, off -> String in
+            let outs = off.map { "{\"from\":\"\(fm($0[0]))\",\"to\":\"\(fm($0[1]))\"}" }.joined(separator: ",")
+            return "\"\(name)\":{\"date\":\"\(K.key(K.addDays(now, n)))\",\"sourceStatus\":\"live\",\"source\":\"\(source)\",\"queues\":{\"3.1\":{\"outages\":[\(outs)]}}}"
+        }
+        let head = via.map { "\"via\":\"\($0)\",\"okAt\":\"\(iso)\"," } ?? ""
+        return try JSONDecoder().decode(Doc.self, from: Data("{\(head)\"updatedAt\":\"\(iso)\",\(parts.joined(separator: ","))}".utf8))
+    }
+
+    /// 23.12.2026: Pixel-Svitla мав неправильні години. Поки сервер мовчить, перевірений графік лишається.
+    func testServerDaysSurviveOutage() throws {
+        let now = Date(), td = K.key(now), tm = K.key(K.addDays(now, 1))
+        let saved = try srv("hoe", ok: now.addingTimeInterval(-1800), [(0, "today", [[1080, 1200]])], source: "hoe.com.ua", now: now)
+        let pix = try srv(nil, ok: now.addingTimeInterval(-60), [(0, "today", [[480, 600]]), (1, "tomorrow", [[600, 720]])], source: "https://hoe.com.ua/page", now: now)
+        let m = Sched.dayMap(Sched.keepServerDays(saved, direct: pix, now: now), "3.1")
+        XCTAssertEqual(m[td]?.off, [[1080, 1200]], "сьогодні — як дав сервер")
+        XCTAssertEqual(m[tm]?.off, [[600, 720]], "завтра, якого не було, — із запасного")
+        // друга спроба, сервер досі мовчить: сьогодні те саме, а завтра оновлюється із запасного
+        let first = Sched.keepServerDays(saved, direct: pix, now: now)
+        let pix2 = try srv(nil, ok: now, [(0, "today", [[480, 600]]), (1, "tomorrow", [[660, 780]])], source: "https://hoe.com.ua/page", now: now)
+        let m2 = Sched.dayMap(Sched.keepServerDays(first, direct: pix2, now: now), "3.1")
+        XCTAssertEqual(m2[td]?.off, [[1080, 1200]])
+        XCTAssertEqual(m2[tm]?.off, [[660, 780]])
+        // понад 3 год тиші, а в запасному джерелі новіша зміна — беремо його
+        let old = try srv("hoe", ok: now.addingTimeInterval(-4 * 3600), [(0, "today", [[1080, 1200]])], source: "hoe.com.ua", now: now)
+        XCTAssertEqual(Sched.dayMap(Sched.keepServerDays(old, direct: pix, now: now), "3.1")[td]?.off, [[480, 600]])
+        // запасне не змінювалося відтоді — лишається перевірене
+        let same = try srv(nil, ok: now.addingTimeInterval(-6 * 3600), [(0, "today", [[480, 600]])], source: "x", now: now)
+        XCTAssertEqual(Sched.dayMap(Sched.keepServerDays(old, direct: same, now: now), "3.1")[td]?.off, [[1080, 1200]])
+        // на телефоні ще нічого немає — запасне джерело
+        XCTAssertEqual(Sched.dayMap(Sched.keepServerDays(nil, direct: pix, now: now), "3.1")[td]?.off, [[480, 600]])
+    }
+
+    func testSourceLabel() throws {
+        let now = Date(), s = Store()
+        s.S.data = try srv("hoe", ok: now, [(0, "today", []), (1, "tomorrow", [])], source: "hoe.com.ua", now: now)
+        XCTAssertEqual(s.sourceLabel("3.1", K.key(now))?.contains("сайт Хмельницькобленерго"), true)
+        s.S.data = try srv("pixel", ok: now, [(0, "today", [])], source: "x", now: now)
+        XCTAssertEqual(s.sourceLabel("3.1", K.key(now))?.contains("запасне джерело"), true)
+    }
 }

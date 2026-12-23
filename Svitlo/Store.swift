@@ -160,10 +160,11 @@ final class Store: ObservableObject {
         guard let part = [D.yesterday, D.today, D.tomorrow].compactMap({ $0 })
                 .first(where: { $0.date == dk && $0.sourceStatus != "not_published" }) else { return nil }
         var t: String
-        if part.source == "hoe.com.ua" || D.via == "hoe" { t = "сайт Хмельницькобленерго (hoe.com.ua)" }
+        if part.source == "hoe.com.ua" { t = "сайт Хмельницькобленерго (hoe.com.ua)" }
         else if part.queues?[q]?.fixedBy == "hoe.com.ua" { t = "Pixel-Svitla, години уточнено за сайтом обленерго" }
         else if D.via == nil { t = "Pixel-Svitla напряму (сервер програми не відповідає)" }
-        else { t = "Pixel-Svitla (дописи Хмельницькобленерго)" }
+        else { t = "Pixel-Svitla (запасне джерело)" }
+        if D.via == "kept" { t += " · сервер програми зараз не відповідає" }
         if D.via == "stale" { t += " · збережений, джерела зараз мовчать" }
         if loadErr != nil { t += " · збережений на телефоні" }
         // 16.12 і 19.12.2026: сервер розпізнав завтрашній графік із сьогоднішньою датою
@@ -214,7 +215,7 @@ final class Store: ObservableObject {
                 await loadPower(background: false)   // -demoPower 1: розетка без сервера
                 return
             }
-            let j = try await Sched.fetch()
+            let j = try await Sched.fetch(saved: S.data)
             if triedAt != gen { return }   // тим часом почалося новіше оновлення: не затираємо його старішою відповіддю
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
