@@ -62,9 +62,16 @@ enum K {
 }
 
 func pad(_ n: Int) -> String { n >= 0 && n < 10 ? "0\(n)" : "\(n)" }
+/// Завжди в межах доби: зіпсоване значення з мережі не має ні зламати смугу дня, ні переповнити число
 func toMin(_ s: String) -> Int {
     let p = s.split(separator: ":")
-    return (Int(p.first ?? "0") ?? 0) * 60 + (p.count > 1 ? Int(p[1]) ?? 0 : 0)
+    let h = min(24, max(0, Int(p.first ?? "0") ?? 0))
+    let m = min(59, max(0, p.count > 1 ? Int(p[1]) ?? 0 : 0))
+    return min(1440, h * 60 + m)
+}
+/// Відключення [від, до] у хвилинах із мережі чи пам'яті: лишаємо тільки справні пари в межах доби
+func cleanOff(_ L: [[Int]]) -> [[Int]] {
+    L.filter { $0.count == 2 }.map { [min(1440, max(0, $0[0])), min(1440, max(0, $0[1]))] }.filter { $0[1] > $0[0] }
 }
 func fm(_ m: Int) -> String { "\(pad(m / 60)):\(pad(m % 60))" }
 /// «2 год 05 хв» / «45 хв» (dur на сайті)
@@ -208,6 +215,16 @@ struct Profile: Codable, Identifiable, Equatable {
     var q: String
     var on: Bool = true
 }
+extension Profile {
+    // без «on» (старі дані) графік лишається, а не зникає разом з усіма іншими
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id),
+                  name: (try? c.decode(String.self, forKey: .name)) ?? "",
+                  q: try c.decode(String.self, forKey: .q),
+                  on: (try? c.decode(Bool.self, forKey: .on)) ?? true)
+    }
+}
 
 struct Quiet: Codable, Equatable {
     var on = false
@@ -254,9 +271,10 @@ struct Saved: Codable {
     enum CodingKeys: String, CodingKey { case profiles, active, hist, histAt, data, fetchedAt, notif, theme }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        profiles = (try? c.decode([Profile].self, forKey: .profiles)) ?? []
+        // один зіпсований запис не має стерти всі графіки
+        profiles = ((try? c.decode([Maybe<Profile>].self, forKey: .profiles)) ?? []).compactMap(\.v)
         active = try? c.decodeIfPresent(String.self, forKey: .active)
-        hist = (try? c.decode([String: [String: [[Int]]]].self, forKey: .hist)) ?? [:]
+        hist = ((try? c.decode([String: [String: [[Int]]]].self, forKey: .hist)) ?? [:]).mapValues { $0.mapValues(cleanOff) }
         histAt = (try? c.decode(Double.self, forKey: .histAt)) ?? 0
         data = try? c.decodeIfPresent(Doc.self, forKey: .data)
         fetchedAt = (try? c.decode(Double.self, forKey: .fetchedAt)) ?? 0

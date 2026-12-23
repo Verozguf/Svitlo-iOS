@@ -290,7 +290,7 @@ final class Store: ObservableObject {
               let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
         let tk = K.key(Date())
         for (k, v) in j {
-            var merged = v
+            var merged = v.mapValues(cleanOff)
             if k == tk, let mine = S.hist[k] { merged.merge(mine) { _, b in b } }
             S.hist[k] = merged
         }

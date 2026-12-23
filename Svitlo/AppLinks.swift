@@ -32,6 +32,8 @@ enum AppLinks {
         let id = String(type.dropFirst(2))
         guard store.S.profiles.contains(where: { $0.id == id }) else { return }
         store.selectProfile(id)
+        store.dayRolled()
+        store.selDay = 0   // швидка дія з іконки показує, що зараз, навіть якщо було відкрито «Завтра»
         store.show("today")
         store.scrollTopTick += 1
     }

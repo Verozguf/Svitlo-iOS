@@ -240,6 +240,7 @@ struct PowerCard: View {
                 Button {
                     Secret.powerKey = ""; saved = false
                     show = false; store.S.notif.pw = false; store.save(); store.power = nil
+                    Live.sync(store)   // стан дому зникає і з екрана блокування одразу
                     if store.view == "power" { store.show("today") }
                 } label: {
                     Text("Вийти з датчика на цьому iPhone").font(AppFont.manrope(14, .medium)).foregroundColor(Theme.mute).underline()
@@ -253,14 +254,16 @@ struct PowerCard: View {
         let c = code.trimmingCharacters(in: .whitespaces)
         guard !c.isEmpty, !busy else { return }
         busy = true
+        // не підійшов новий код чи мовчить сервер — повертаємо той, що вже був збережений
+        let old = Secret.powerKey
         Secret.powerKey = c
         Task {
             let ok = await store.loadPower(background: false)
             busy = false
             switch ok {
             case true?: code = ""; bad = false; show = true; store.toast("Датчик підключено")
-            case false?: bad = true; Secret.powerKey = ""; saved = false
-            case nil: Secret.powerKey = ""; saved = false; store.toast("Сервер не відповідає. Спробуйте ще раз")
+            case false?: bad = true; Secret.powerKey = old; saved = !old.isEmpty
+            case nil: Secret.powerKey = old; saved = !old.isEmpty; store.toast("Сервер не відповідає. Спробуйте ще раз")
             }
         }
     }

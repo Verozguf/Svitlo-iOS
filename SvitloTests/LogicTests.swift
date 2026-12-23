@@ -527,4 +527,40 @@ final class LogicTests: XCTestCase {
         XCTAssertNotNil(ShareImage.make(s))
         XCTAssertNotEqual(ShareImage.make(s, tomorrow: true)?.pngData(), ShareImage.make(s)?.pngData())
     }
+
+    // MARK: аудит
+
+    func testBadTimesAreSafe() {
+        XCTAssertEqual(toMin("24:00"), 1440)
+        XCTAssertEqual(toMin("07:05"), 425)
+        XCTAssertEqual(toMin("999999999999999999:00"), 1440)
+        XCTAssertEqual(toMin("26:30"), 1440)
+        XCTAssertEqual(toMin("щось"), 0)
+        XCTAssertEqual(cleanOff([[600, 840], [600], [], [-60, 90], [1380, 1600], [900, 800]]), [[600, 840], [0, 90], [1380, 1440]])
+    }
+
+    /// один зіпсований запис у пам'яті не стирає решту графіків
+    func testBrokenProfileKeepsOthers() throws {
+        let j = #"{"profiles":[{"id":"a","name":"Дім","q":"3.1"},{"id":5},{"id":"b","name":"Батьки","q":"4.2","on":false}],"hist":{"2026-12-20":{"3.1":[[600,840],[5]]}}}"#
+        let s = try JSONDecoder().decode(Saved.self, from: Data(j.utf8))
+        XCTAssertEqual(s.profiles.map(\.id), ["a", "b"])
+        XCTAssertEqual(s.profiles.map(\.on), [true, false])
+        XCTAssertEqual(s.hist["2026-12-20"]?["3.1"], [[600, 840]])
+        let again = try JSONDecoder().decode(Saved.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(again.profiles, s.profiles)
+    }
+
+    func testNextTextWhenTomorrowIsKnown() {
+        let now = Date(), day0 = K.day0(now)
+        XCTAssertEqual(Sched.nextText(Change(t: K.addDays(day0, 1), v: -1), now: now), "Графік на завтра ще не опубліковано")
+        XCTAssertEqual(Sched.nextText(Change(t: K.addDays(day0, 2), v: -1), now: now), "До кінця завтра без відключень")
+    }
+
+    func testShortcutShowsToday() {
+        let s = store(doc([d1: ["3.1": [[600, 840]]]]))
+        s.dayKey = K.key(Date()); s.selDay = 1
+        AppLinks.handleShortcut("p:a", s)
+        XCTAssertEqual(s.selDay, 0)
+        XCTAssertEqual(s.view, "today")
+    }
 }
