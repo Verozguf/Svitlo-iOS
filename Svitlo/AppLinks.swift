@@ -32,6 +32,8 @@ enum AppLinks {
         let id = String(type.dropFirst(2))
         guard store.S.profiles.contains(where: { $0.id == id }) else { return }
         store.selectProfile(id)
+        store.dayRolled()
+        store.selDay = 0   // швидка дія з іконки показує, що зараз, навіть якщо було відкрито «Завтра»
         store.show("today")
         store.scrollTopTick += 1
     }
@@ -46,6 +48,7 @@ enum AppLinks {
         }
         if id.hasPrefix("sign-") { store.show("notif"); return }
         if let profile, store.S.profiles.contains(where: { $0.id == profile }) { store.selectProfile(profile) }
+        store.dayRolled()   // інакше перехід на «Завтра» скинуло б повернення в програму нового дня
         store.selDay = day == K.key(K.addDays(Date(), 1)) ? 1 : 0
         store.show("today")
         store.scrollTopTick += 1

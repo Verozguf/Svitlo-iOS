@@ -6,7 +6,7 @@ enum ShareImage {
     static func M(_ s: CGFloat, _ w: String = "Bold") -> UIFont { UIFont(name: "Manrope-" + w, size: s) ?? .systemFont(ofSize: s, weight: .bold) }
 
     @MainActor
-    static func make(_ store: Store) -> UIImage? {
+    static func make(_ store: Store, tomorrow: Bool = false) -> UIImage? {
         let p = store.cur, map = store.dayMap(p.q), t = Date()
         let W: CGFloat = 1080, H: CGFloat = 1350
         let Y = UIColor(red: 1, green: 0.831, blue: 0, alpha: 1)
@@ -75,8 +75,11 @@ enum ShareImage {
                 text("Разом без світла: " + durM(tot), 64, y + 30, M(30, "ExtraBold"), INK)
                 y += 120
             }
-            day(0, true)
-            if y < H - 330 { day(1, false) }
+            // відкрито «Завтра» — на картинці лише завтра
+            if tomorrow { day(1, true) } else {
+                day(0, true)
+                if y < H - 330 { day(1, false) }
+            }
             UIColor(red: 0.953, green: 0.957, blue: 0.965, alpha: 1).setFill()
             g.fill(CGRect(x: 0, y: H - 110, width: W, height: 110))
             text(status, 64, H - 62, M(26, "Medium"), MUTE)

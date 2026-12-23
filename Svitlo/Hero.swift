@@ -231,6 +231,7 @@ struct TopRow: View {
     var body: some View {
         let bg = Theme.heroBG(v)
         HStack(alignment: .top, spacing: 8) {
+            ScrollViewReader { sr in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(store.S.profiles) { p in
@@ -250,6 +251,8 @@ struct TopRow: View {
                             .opacity(on ? 1 : 0.75)
                         }
                         .buttonStyle(Press())
+                        .id(p.id as String?)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                     Button { store.addProfile() } label: {
                         Text("+").font(AppFont.manrope(22, .bold))
@@ -261,6 +264,10 @@ struct TopRow: View {
                     .accessibilityLabel("Додати графік")
                 }
                 .padding(.vertical, 4).padding(.horizontal, 2)
+            }
+            // вибраний графік завжди видно, навіть якщо їх багато й перемкнули свайпом
+            .onAppear { sr.scrollTo(store.S.active, anchor: .center) }
+            .onChange(of: store.S.active) { id in withAnimation(EASE) { sr.scrollTo(id, anchor: .center) } }
             }
             .padding(.bottom, 8)
             Button { store.addProfile(find: true) } label: {

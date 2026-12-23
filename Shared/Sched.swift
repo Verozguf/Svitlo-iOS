@@ -81,16 +81,37 @@ enum Sched {
     }
 
 
-    /// той самий документ, що бере сайт: свій сервер, а якщо він не відповів — Pixel-Svitla напряму (як load() на сайті)
+    /// Свій сервер, а якщо він не відповів — Pixel-Svitla напряму. saved — графік, який уже є на телефоні:
+    /// Pixel-Svitla буває помиляється (23.12.2026), тож дні, перевірені сервером, він одразу не затирає.
     static let dataURL = "https://pixel-svitla.pixel-svitla.workers.dev/api/schedule.json"
 
-    static func fetch() async throws -> Doc {
+    static func fetch(saved: Doc?) async throws -> Doc {
         if let d = try? await get(SITE + "/api/schedule"), d.today != nil { return d }
         let d = try await get(dataURL + "?t=\(Int(Date().timeIntervalSince1970 / 60))")
         // запасне джерело може віддати старий знімок (так уже було 9 грудня) — беремо лише свіжий
         let now = Date(), ok = [K.key(now), K.key(K.addDays(now, -1))]
         guard let td = d.today?.date, ok.contains(td) else { throw URLError(.cannotParseResponse) }
-        return d
+        return keepServerDays(saved, direct: d, now: now)
+    }
+
+    /// Сервер мовчить: дні, які він уже дав, лишаються, а з Pixel-Svitla беремо лише ті, яких на телефоні немає.
+    /// Якщо сервер мовчить понад 3 години, а Pixel-Svitla відтоді змінив графік, беремо весь його графік.
+    static func keepServerDays(_ saved: Doc?, direct: Doc, now: Date) -> Doc {
+        guard let saved, let ok = parseISO(saved.okAt) else { return direct }
+        if now.timeIntervalSince(ok) > 3 * 3600, let u = parseISO(direct.updatedAt), u > ok { return direct }
+        let live: (DayPart?) -> DayPart? = { p in p?.sourceStatus != "not_published" && p?.queues?.isEmpty == false ? p : nil }
+        // лише дні з дописів обленерго: узяте раніше з Pixel-Svitla має оновлюватися разом із ним
+        let mine = [saved.yesterday, saved.today, saved.tomorrow].compactMap(live).filter { $0.source == "hoe.com.ua" }
+        let other = [direct.yesterday, direct.today, direct.tomorrow].compactMap(live)
+        func day(_ n: Int) -> DayPart? {
+            let k = K.key(K.addDays(now, n))
+            return mine.first { $0.date == k } ?? other.first { $0.date == k }
+        }
+        guard !mine.isEmpty, let td = day(0) else { return direct }
+        var out = saved
+        out.via = "kept"
+        out.yesterday = day(-1); out.today = td; out.tomorrow = day(1)
+        return out
     }
 
     private static func get(_ s: String) async throws -> Doc {
@@ -175,7 +196,8 @@ enum Sched {
     /// «Відключення о 16:00» / «Увімкнуть завтра о 06:00»
     static func nextText(_ n: Change?, now: Date) -> String {
         guard let n else { return "Змін за графіком більше немає" }
-        if n.v == -1 { return "Графік на завтра ще не опубліковано" }
+        // невідоме починається вже після завтра — графік на завтра є, і відключень у ньому більше немає
+        if n.v == -1 { return K.dayDiff(n.t, now) > 1 ? "До кінця завтра без відключень" : "Графік на завтра ще не опубліковано" }
         return (n.v == 0 ? "Увімкнуть " : "Відключення ") + (K.dayDiff(n.t, now) > 0 ? "завтра о " : "о ") + K.tm(n.t)
     }
 }

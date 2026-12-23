@@ -94,7 +94,7 @@ struct TodayView: View {
     }
 
     private func shareImage() {
-        if let img = ShareImage.make(store) { shareItems = [img] } else { shareItems = [store.shareText()] }
+        if let img = ShareImage.make(store, tomorrow: store.selDay == 1 && store.dayMap(store.cur.q)[K.key(K.addDays(Date(), 1))] != nil) { shareItems = [img] } else { shareItems = [store.shareText()] }
     }
 }
 
@@ -284,8 +284,29 @@ struct EmptyDay: View {
     let tomorrow: Bool
     var yesterday = false
     var body: some View {
+        // графіка взагалі ще немає на телефоні: це не «не опубліковано»
+        if store.S.data == nil { nothing } else { notYet }
+    }
+
+    private var nothing: some View {
+        let wait = store.loadErr == nil
+        return VStack(spacing: 8) {
+            if wait { ProgressView().frame(height: 44) }
+            Text(wait ? "Завантажую графік…" : "Не вдалося завантажити графік")
+                .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
+            if !wait {
+                Text("Перевірте інтернет. Щойно зв’язок з’явиться, програма спробує ще раз сама.")
+                    .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
+                    .multilineTextAlignment(.center).frame(maxWidth: 280)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    private var notYet: some View {
         let n = store.S.notif
-        VStack(spacing: 8) {
+        return VStack(spacing: 8) {
             SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
             Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
                 .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
@@ -384,7 +405,7 @@ struct SrcCard: View {
                     if let st = stale() {
                         Text(st).font(AppFont.manrope(14, .extraBold)).foregroundColor(Theme.red)
                     }
-                    (Text(updText()) + Text(store.S.data?.via == "hoe" ? " Зараз — напряму із сайту обленерго." : "").foregroundColor(Theme.mute))
+                    (Text(updText()) + Text(store.S.data?.via == "pixel" ? " Сайт обленерго зараз не відповідає, тому графік — із запасного джерела." : "").foregroundColor(Theme.mute))
                         .font(AppFont.manrope(14, .medium))
                 }
                 Button(action: refresh) {
@@ -410,7 +431,7 @@ struct SrcCard: View {
     }
 
     private func srcText() -> AttributedString {
-        var s = (try? AttributedString(markdown: "Дані: [hoe.com.ua](https://hoe.com.ua/page/pogodinni-vidkljuchennja) через відкритий проєкт [Pixel-Svitla](https://github.com/KUB-Corporation/Pixel-Svitla); якщо він не оновлюється, програма бере графік прямо із сайту обленерго. Офіційне джерело — сайт Хмельницькобленерго.")) ?? AttributedString("")
+        var s = (try? AttributedString(markdown: "Дані: [hoe.com.ua](https://hoe.com.ua/page/pogodinni-vidkljuchennja), офіційний сайт Хмельницькобленерго. Якщо він не відповідає, графік береться з відкритого проєкту [Pixel-Svitla](https://github.com/KUB-Corporation/Pixel-Svitla).")) ?? AttributedString("")
         for r in s.runs where r.link != nil { s[r.range].underlineStyle = .single }
         return s
     }

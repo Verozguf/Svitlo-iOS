@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import Network
 
 @main
 struct SvitloApp: App {
@@ -60,7 +61,10 @@ struct Root: View {
             // щоб значок не блимнув, крутиться щонайменше 0,8 с
             let left = 0.8 - Date().timeIntervalSince(t0)
             if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
-            Haptic.done()
+            if store.loadErr == nil { Haptic.done() } else {
+                Haptic.edge()
+                store.toast("Не вдалося оновити — перевірте інтернет")
+            }
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { refreshing = false }
         }
     }
@@ -164,14 +168,37 @@ struct Root: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 // стан питаємо в UIApplication: phase у цьому довгому циклі може лишитися таким, як був під час запуску
                 guard UIApplication.shared.applicationState == .active else { continue }
+                if store.dayRolled() { await store.loadHist(force: true) }
                 if store.sinceLoad > 120_000 { await store.load() }
                 Live.sync(store)
             }
         }
         .modifier(ClockWatch())
+        .modifier(NetWatch())
         .onChange(of: phase) { p in
+            // програма може жити в пам'яті кілька днів: історію («Вчора», «Вдома») теж треба освіжати
+            if p == .active { let rolled = store.dayRolled(); Task { await store.loadHist(force: rolled) } }
             if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store); Store.flushSave() }
+        }
+    }
+}
+
+/// Інтернет повернувся після невдалого оновлення: пробуємо одразу, а не чекаємо 2 хвилини
+struct NetWatch: ViewModifier {
+    @EnvironmentObject var store: Store
+    func body(content: Content) -> some View {
+        content.task {
+            let mon = NWPathMonitor()
+            let online = AsyncStream<Bool> { c in
+                mon.pathUpdateHandler = { p in c.yield(p.status == .satisfied) }
+                c.onTermination = { _ in mon.cancel() }
+                mon.start(queue: .global(qos: .utility))
+            }
+            for await ok in online {
+                guard ok, store.loadErr != nil, UIApplication.shared.applicationState == .active else { continue }
+                await store.load(force: true)
+            }
         }
     }
 }

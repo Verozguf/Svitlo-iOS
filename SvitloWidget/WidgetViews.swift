@@ -111,7 +111,8 @@ struct RefreshWidget: AppIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         // той самий кеш, що й у loadDoc() віджета (цей файл збирається і в програму, тож без loadDoc)
-        if let d = try? await Sched.fetch(), let data = try? JSONEncoder().encode(d) {
+        let old = UserDefaults.standard.data(forKey: "widget.doc").flatMap { try? JSONDecoder().decode(Doc.self, from: $0) }
+        if let d = try? await Sched.fetch(saved: old), let data = try? JSONEncoder().encode(d) {
             UserDefaults.standard.set(data, forKey: "widget.doc")
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "widget.at")
         }
@@ -330,11 +331,18 @@ struct SingleView: View {
         let small = fam == .systemSmall, large = fam == .systemLarge
         let th = Pal.of(s.none ? -1 : s.v)
         let nm = K.minute(s.at)
+        // середній віджет із датчиком: «≈ через…» — праворуч, інакше смуга «Завтра» впирається в нижній край
+        let timerRight = !small && !large && !s.none && s.home != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
-                        Text(s.who).font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub).lineLimit(1)
+                        // довга назва: «Батьки · 4.2» замість обрізаного «Батьки · черга…»
+                        ViewThatFits(in: .horizontal) {
+                            Text(s.who).fixedSize()
+                            Text(s.whoShort).lineLimit(1)
+                        }
+                        .font(.system(size: 12, weight: .semibold)).foregroundColor(th.sub)
                         if !small, #available(iOS 17.0, *) { RefreshChip(at: s.got ?? s.at, color: th.sub) }
                     }
                     .padding(.trailing, small ? 26 : 0)
@@ -344,7 +352,7 @@ struct SingleView: View {
                     if s.next != nil {
                         Text(s.nextText()).font(.system(size: small ? 13 : large ? 17 : 15, weight: .bold)).foregroundColor(th.ink)
                             .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 3)
-                        if let t = s.timer {
+                        if let t = s.timer, !timerRight {
                             Text(t).font(.system(size: small ? 13 : large ? 16 : 14, weight: .bold)).foregroundColor(th.sub)
                                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 1)
                         }
@@ -363,6 +371,10 @@ struct SingleView: View {
                         ForEach(Array(rest.prefix(3).enumerated()), id: \.offset) { _, o in
                             Text(fm(o[0]) + "–" + fmx(o[1])).font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundColor(th.ink).opacity(o[0] <= nm ? 0.75 : 1)
+                        }
+                        if timerRight, let t = s.timer {
+                            Text(t).font(.system(size: 13, weight: .bold)).foregroundColor(th.sub)
+                                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
                         }
                     }
                 }

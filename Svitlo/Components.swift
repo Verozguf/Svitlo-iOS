@@ -198,6 +198,7 @@ struct Seg<T: Hashable>: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityLabel(dot == it.0 ? it.1 + ", новий графік" : it.1)
+                .accessibilityAddTraits(sel == it.0 ? .isSelected : [])
             }
         }
         .padding(4)

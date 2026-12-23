@@ -21,6 +21,18 @@ final class Store: ObservableObject {
     @Published var toastID = 0
     @Published var view = "today"
     @Published var selDay = 0
+    /// який день був «сьогодні», коли екран востаннє дивився на годинник
+    var dayKey = K.key(Date())
+
+    /// Настав новий день. «Завтра», відкрите ввечері, вранці означало б уже інший день, тож повертаємо «Сьогодні».
+    @discardableResult
+    func dayRolled(_ now: Date = Date()) -> Bool {
+        let k = K.key(now)
+        guard k != dayKey else { return false }
+        dayKey = k
+        if selDay != 0 { selDay = 0; animTick += 1 }
+        return true
+    }
     /// лічильник «анімувати списки й смужки» (перший показ, зміна дня чи графіка)
     @Published var animTick = 0
     @Published var swapDir: CGFloat = 0
@@ -160,10 +172,11 @@ final class Store: ObservableObject {
         guard let part = [D.yesterday, D.today, D.tomorrow].compactMap({ $0 })
                 .first(where: { $0.date == dk && $0.sourceStatus != "not_published" }) else { return nil }
         var t: String
-        if part.source == "hoe.com.ua" || D.via == "hoe" { t = "сайт Хмельницькобленерго (hoe.com.ua)" }
+        if part.source == "hoe.com.ua" { t = "сайт Хмельницькобленерго (hoe.com.ua)" }
         else if part.queues?[q]?.fixedBy == "hoe.com.ua" { t = "Pixel-Svitla, години уточнено за сайтом обленерго" }
         else if D.via == nil { t = "Pixel-Svitla напряму (сервер програми не відповідає)" }
-        else { t = "Pixel-Svitla (дописи Хмельницькобленерго)" }
+        else { t = "Pixel-Svitla (запасне джерело)" }
+        if D.via == "kept" { t += " · сервер програми зараз не відповідає" }
         if D.via == "stale" { t += " · збережений, джерела зараз мовчать" }
         if loadErr != nil { t += " · збережений на телефоні" }
         // 16.12 і 19.12.2026: сервер розпізнав завтрашній графік із сьогоднішньою датою
@@ -214,7 +227,7 @@ final class Store: ObservableObject {
                 await loadPower(background: false)   // -demoPower 1: розетка без сервера
                 return
             }
-            let j = try await Sched.fetch()
+            let j = try await Sched.fetch(saved: S.data)
             if triedAt != gen { return }   // тим часом почалося новіше оновлення: не затираємо його старішою відповіддю
             let before = sigOf(S.data), after = sigOf(j), had = S.data != nil, oldDoc = S.data
             S.data = j
@@ -277,7 +290,7 @@ final class Store: ObservableObject {
               let j = try? JSONDecoder().decode([String: [String: [[Int]]]].self, from: res.0) else { return }
         let tk = K.key(Date())
         for (k, v) in j {
-            var merged = v
+            var merged = v.mapValues(cleanOff)
             if k == tk, let mine = S.hist[k] { merged.merge(mine) { _, b in b } }
             S.hist[k] = merged
         }

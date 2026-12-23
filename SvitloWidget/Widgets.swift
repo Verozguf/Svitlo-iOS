@@ -62,7 +62,7 @@ func loadDoc() async -> (Doc?, Bool) {
         let age = Date().timeIntervalSince(at)
         if age >= 0 && age < 120, let d = cached() { return (d, false) }
     }
-    if let d = try? await Sched.fetch() {
+    if let d = try? await Sched.fetch(saved: cached()) {
         if let data = try? JSONEncoder().encode(d) {
             ud.set(data, forKey: cacheKey)
             ud.set(Date().timeIntervalSince1970, forKey: "widget.at")
