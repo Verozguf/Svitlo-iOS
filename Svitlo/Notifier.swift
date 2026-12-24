@@ -124,7 +124,13 @@ final class Notifier {
             // і щойно заплановані сповіщення зникають.
             let keep = Set((store.setup && N.on) ? reqs.map(\.identifier) : [])
             let pend = await c.pendingNotificationRequests()
-            let stale = pend.map(\.identifier).filter { ($0.hasPrefix("lead-") || $0.hasPrefix("flip-")) && !keep.contains($0) }
+            let on = store.setup && N.on
+            let stale = pend.map(\.identifier).filter { id in
+                // відкладене до кінця тиші: вимкнули сповіщення (усі або саме ці) — уранці воно вже не потрібне
+                if id.hasPrefix("tmr-") { return !(on && N.tmr) }
+                if id.hasPrefix("chg-") { return !(on && N.chg) }
+                return (id.hasPrefix("lead-") || id.hasPrefix("flip-")) && !keep.contains(id)
+            }
             if !stale.isEmpty { c.removePendingNotificationRequests(withIdentifiers: stale) }
             given = given.filter { keep.contains($0.key) }   // прибране доведеться додати знову
             guard store.setup, N.on else { return }
@@ -260,38 +266,78 @@ final class Notifier {
         return out
     }
 
+    /// Одне повідомлення про графік дня: list — «Сьогодні без світла …», was — попередні години (nil — графік новий),
+    /// fire — коли його покажуть (nil — одразу)
+    struct DayNote: Equatable {
+        let q: String, day: String, profile: String, label: String, word: String, list: String
+        var was: String?
+        let fire: Date?
+        var newID: String { "tmr-" + q + "-" + day }
+        var id: String { was == nil ? newID : "chg-" + q + "-" + day }
+        var title: String { label + (was == nil ? ": графік на " + word.lowercased() : ": графік змінено") }
+        var body: String { word + " " + list + "." + (was.map { " Було: " + $0 + "." } ?? "") }
+    }
+
+    /// Відкладене ще не показано, а графік змінився знову: лишаємо одне повідомлення з чинними годинами.
+    /// waiting — що вже чекає: id → «було» (порожньо для «графік на завтра»). nil — показувати нічого.
+    static func settle(_ x: DayNote, waiting: [String: String], chg: Bool) -> DayNote? {
+        guard x.was != nil else { return x }
+        var y = x
+        if waiting[x.newID] != nil { y.was = nil; return y }     // про цей день людина ще не знає
+        if let first = waiting[x.id], !first.isEmpty { y.was = first }   // «Було» — те, що вона бачила ввечері
+        return chg ? y : nil
+    }
+
     /// «Графік змінено» / «Графік на завтра» — коли програма помітила зміну у фоні.
     func notifyChanges(before: Doc?, after: Doc, store: Store) {
+        let notes = dayNotes(before: before, after: after, store: store), chg = store.S.notif.chg
+        if notes.isEmpty { return }
+        let prev = chain
+        chain = Task {
+            await prev?.value
+            var waiting: [String: String] = [:]
+            for r in await c.pendingNotificationRequests() { waiting[r.identifier] = r.content.userInfo["was"] as? String ?? "" }
+            for note in notes {
+                guard let x = Notifier.settle(note, waiting: waiting, chg: chg) else { continue }
+                let n = UNMutableNotificationContent()
+                n.title = x.title
+                n.body = x.body
+                n.sound = .default
+                n.userInfo = ["p": x.profile, "d": x.day, "was": x.was ?? ""]
+                try? await c.add(UNNotificationRequest(identifier: x.id, content: n, trigger: x.fire.map { Notifier.trigger($0) }))
+            }
+        }
+    }
+
+    func dayNotes(before: Doc?, after: Doc, store: Store, now: Date = Date()) -> [DayNote] {
         let N = store.S.notif
-        guard N.on, before != nil else { return }
+        guard N.on, before != nil else { return [] }
         let sb = Notifier.sig(before), sa = Notifier.sig(after)
-        let today = K.key(Date()), tmr = K.key(K.addDays(Date(), 1))
+        let tmr = K.key(K.addDays(now, 1))
+        // у режимі тиші повідомлення прийде вранці, тож «сьогодні» й «завтра» рахуємо від того моменту
+        let fire = inQuiet(N.quiet, K.minute(now)) ? quietEnd(N.quiet, after: now) : nil
+        let seen = K.key(fire ?? now), seenTmr = K.key(K.addDays(fire ?? now, 1))
+        var out: [DayNote] = []
         for p in store.S.profiles where p.on {
-            for (k, v) in sa {
+            for (k, v) in sa.sorted(by: { $0.key < $1.key }) {
                 let pr = k.split(separator: "|").map(String.init)
                 guard pr.count == 2, pr[1] == p.q else { continue }
                 let date = pr[0]
+                if date < seen { continue }   // до ранку цей день уже мине
                 let o = v.off
                 let list = o.isEmpty ? "відключень немає" : "без світла " + o.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
-                let n = UNMutableNotificationContent()
-                n.sound = .default
-                n.userInfo = ["p": p.id, "d": date]
-                var id = ""
-                if sb[k] == nil && date == tmr && N.tmr {
-                    n.title = label(p) + ": графік на завтра"; n.body = "Завтра " + list + "."; id = "tmr-" + p.q + "-" + date
-                } else if let b = sb[k], b.sig != v.sig && N.chg {
-                    n.title = label(p) + ": графік змінено"
-                    n.body = (date == today ? "Сьогодні" : date == tmr ? "Завтра" : date) + " " + list + "."
-                        + " Було: " + (b.off.isEmpty ? "без відключень" : Sched.hours(b.off)) + "."
-                    id = "chg-" + p.q + "-" + date
-                } else { continue }
-                var trig: UNNotificationTrigger? = nil
-                if inQuiet(N.quiet, K.minute(Date())) {
-                    trig = Notifier.trigger(quietEnd(N.quiet, after: Date()))
+                let word = date == seen ? "Сьогодні" : date == seenTmr ? "Завтра" : date
+                func note(_ was: String?) -> DayNote {
+                    DayNote(q: p.q, day: date, profile: p.id, label: label(p), word: word, list: list, was: was, fire: fire)
                 }
-                c.add(UNNotificationRequest(identifier: id, content: n, trigger: trig))
+                if sb[k] == nil {
+                    if date == tmr && N.tmr { out.append(note(nil)) }
+                } else if let b = sb[k], b.sig != v.sig {
+                    out.append(note(b.off.isEmpty ? "без відключень" : Sched.hours(b.off)))
+                }
             }
         }
+        return out
     }
 
     struct Sig { let sig: String; let off: [[Int]] }

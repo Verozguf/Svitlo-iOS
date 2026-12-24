@@ -563,4 +563,34 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(s.selDay, 0)
         XCTAssertEqual(s.view, "today")
     }
+
+    /// графік з'явився вночі, а повідомлення прийде вранці: «завтра» тоді вже «сьогодні»
+    func testNightNoteSaysToday() {
+        let quiet = Quiet(on: true, from: 1380, to: 420)
+        let was = doc([d1: ["3.1": [[600, 840]]]])
+        let now = doc([d1: ["3.1": [[600, 840]]], d2: ["3.1": [[960, 1200]]]])
+        let s = store(now, quiet: quiet)
+        let night = Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 1410))
+        XCTAssertEqual(night.map(\.title), ["Дім (3.1): графік на сьогодні"])
+        XCTAssertEqual(night.first?.body, "Сьогодні без світла 16:00–20:00.")
+        XCTAssertEqual(night.first?.fire, K.at(d2, 420))
+        let day = Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 1200))
+        XCTAssertEqual(day.first?.title, "Дім (3.1): графік на завтра")
+        XCTAssertNil(day.first?.fire)
+        // зміна за день, що до ранку мине, нікому не потрібна
+        let late = doc([d1: ["3.1": [[600, 900]]]])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: late, store: s, now: K.at(d1, 1410)).isEmpty)
+    }
+
+    /// за ніч графік змінився кілька разів — уранці одне повідомлення з чинними годинами
+    func testNightNotesSettle() {
+        let x = Notifier.DayNote(q: "3.1", day: d1, profile: "a", label: "Дім (3.1)", word: "Сьогодні", list: "без світла 17:00–21:00", was: "16:00–20:00", fire: nil)
+        let new = Notifier.settle(x, waiting: ["tmr-3.1-" + d1: ""], chg: false)
+        XCTAssertEqual(new?.id, "tmr-3.1-" + d1)
+        XCTAssertEqual(new?.body, "Сьогодні без світла 17:00–21:00.")
+        let again = Notifier.settle(x, waiting: ["chg-3.1-" + d1: "14:00–18:00"], chg: true)
+        XCTAssertEqual(again?.body, "Сьогодні без світла 17:00–21:00. Було: 14:00–18:00.")
+        XCTAssertEqual(Notifier.settle(x, waiting: [:], chg: true), x)
+        XCTAssertNil(Notifier.settle(x, waiting: [:], chg: false))
+    }
 }
