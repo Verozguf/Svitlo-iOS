@@ -694,10 +694,10 @@ struct HomePill: View {
         let dot: Color = h.hasPrefix("Вдома світло є") ? Color(red: 0.2, green: 0.78, blue: 0.35)
             : h.hasPrefix("Вдома світла немає") ? Color(red: 0.3, green: 0.55, blue: 1) : Color.gray
         HStack(spacing: small ? 5 : 7) {
-            Circle().fill(dot).frame(width: small ? 7 : big ? 11 : 9, height: small ? 7 : big ? 11 : 9)
+            Circle().fill(dot).frame(width: small ? 7 : big ? 10 : 9, height: small ? 7 : big ? 10 : 9)
             // на малому віджеті коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
             Text(small ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
-                .font(.system(size: small ? 11 : big ? 16 : 13, weight: .bold)).foregroundColor(th.ink)
+                .font(.system(size: small ? 11 : big ? 15 : 13, weight: small ? .semibold : .medium)).foregroundColor(th.ink)
                 .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, small ? 8 : 10).padding(.vertical, small ? 4 : 5)
