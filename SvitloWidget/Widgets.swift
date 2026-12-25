@@ -245,7 +245,7 @@ struct LiveFamilyView: View {
     var body: some View {
         if family == .small {
             WatchLiveView(a: a, s: s, stale: stale)
-                .activityBackgroundTint(dim ? .black : WatchLiveView.ground(WatchText(s, stale: stale).v))
+                .activityBackgroundTint(dim ? Color.black : WatchLiveView.ground(WatchText(s, stale: stale).v))
                 .activitySystemActionForegroundColor(.white)
         } else {
             LockView(a: a, s: s)

@@ -6,7 +6,7 @@ struct WidgetsPreview: View {
         if UserDefaults.standard.integer(forKey: "shotWidgets") == 2 { WatchPreview() } else { widgets }
     }
 
-    private var widgets: some View {
+    @ViewBuilder private var widgets: some View {
         let now = Date(), k = K.minute(now)
         let one = withHome(QState(name: "Дім", q: "3.1", v: 0, since: now.addingTimeInterval(-3600),
                          next: Change(t: now.addingTimeInterval(6130), v: 1),

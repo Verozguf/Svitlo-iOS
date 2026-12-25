@@ -343,6 +343,7 @@ struct Loop: ViewModifier {
     let on: Bool
     let anim: Animation
     @Binding var go: Bool
+    @State private var turn = 0     // увімкнули й одразу вимкнули: відкладений старт уже не потрібен
     func body(content: Content) -> some View {
         content
             .onAppear { set(on) }
@@ -352,7 +353,9 @@ struct Loop: ViewModifier {
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { go = false }
-        if a { DispatchQueue.main.async { withAnimation(anim) { go = true } } }
+        turn += 1
+        let mine = turn
+        if a { DispatchQueue.main.async { if mine == turn { withAnimation(anim) { go = true } } } }
     }
 }
 
