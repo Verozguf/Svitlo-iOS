@@ -582,6 +582,23 @@ final class LogicTests: XCTestCase {
         XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: late, store: s, now: K.at(d1, 1410)).isEmpty)
     }
 
+    /// графіка на сьогодні зранку не було, а вдень він з'явився — про це теж треба сказати
+    func testScheduleAppearsDuringTheDay() throws {
+        let was = doc([d1: [:]]), now = doc([d1: ["3.1": [[960, 1200]]]])
+        let s = store(now)
+        XCTAssertEqual(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 720)).map(\.title), ["Дім (3.1): графік на сьогодні"])
+        // збережене — ще вчорашнє: графік на сьогодні міг бути відомий давно, тож мовчимо
+        XCTAssertTrue(Notifier.shared.dayNotes(before: doc([d1: [:]]), after: doc([d2: ["3.1": [[960, 1200]]]]), store: s, now: K.at(d2, 720)).isEmpty)
+
+        func empty(_ x: String) throws -> Doc {
+            try JSONDecoder().decode(Doc.self, from: Data(("{\"okAt\":\"" + ISO8601DateFormatter().string(from: K.at(d1, 600)) + "\",\"today\":{\"date\":\"" + d1 + "\",\"sourceStatus\":\"not_published\",\"queues\":{}" + x + "}").utf8))
+        }
+        XCTAssertEqual(try empty("},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), K.at(d1, 600))
+        XCTAssertNil(try empty("},\"via\":\"hoe\"").notAnnounced(K.at(d1, 700)), "сайт перевірено давно")
+        XCTAssertNil(try empty("},\"via\":\"stale\"").notAnnounced(K.at(d1, 630)))
+        XCTAssertNil(try empty(",\"unread\":true},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), "допис є, але не прочитано")
+    }
+
     /// за ніч графік змінився кілька разів — уранці одне повідомлення з чинними годинами
     func testNightNotesSettle() {
         let x = Notifier.DayNote(q: "3.1", day: d1, profile: "a", label: "Дім (3.1)", word: "Сьогодні", list: "без світла 17:00–21:00", was: "16:00–20:00", fire: nil)

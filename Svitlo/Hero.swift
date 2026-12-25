@@ -177,6 +177,7 @@ struct Hero: View {
         }
         if v == -1 {
             if waiting { return "Беру свіжий графік" }
+            if store.loadErr == nil, store.S.data?.notAnnounced(now) != nil { return "Обленерго не оголошувало відключень на сьогодні." }
             return store.loadErr != nil && store.S.data == nil ? "Не вдалося завантажити графік. Перевірте інтернет." : "На сьогодні графік ще не опубліковано."
         }
         return "Змін за графіком більше немає"

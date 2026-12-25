@@ -141,8 +141,9 @@ struct DayPart: Codable {
     var attention: Attention?
     var source: String?      // «hoe.com.ua» — день узято із сайту обленерго
     var guessed: String?     // «redated» — обленерго підписало завтрашній графік сьогоднішньою датою
+    var unread: Bool?        // допис на цей день є, але сервер не зміг його прочитати
 
-    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source, guessed }
+    enum CodingKeys: String, CodingKey { case date, sourceStatus, queues, attention, source, guessed, unread }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try? c.decodeIfPresent(String.self, forKey: .date)
@@ -151,6 +152,7 @@ struct DayPart: Codable {
         attention = try? c.decodeIfPresent(Attention.self, forKey: .attention)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
         guessed = try? c.decodeIfPresent(String.self, forKey: .guessed)
+        unread = try? c.decodeIfPresent(Bool.self, forKey: .unread)
     }
 }
 
@@ -188,6 +190,16 @@ struct Doc: Codable {
         via = try? c.decodeIfPresent(String.self, forKey: .via)
         updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
         checkedAt = try? c.decodeIfPresent(String.self, forKey: .checkedAt)
+    }
+}
+
+extension Doc {
+    /// День без графіка: сайт обленерго сервер прочитав, а допису на сьогодні там немає. Коли перевірено; nil — сказати нічого.
+    /// Ті самі правила на сервері (src/diff.js).
+    func notAnnounced(_ now: Date) -> Date? {
+        guard let t = today, t.date == K.key(now), t.sourceStatus == "not_published", t.unread != true,
+              via == "hoe", let ok = parseISO(okAt), now.timeIntervalSince(ok) < 90 * 60 else { return nil }
+        return ok
     }
 }
 

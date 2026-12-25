@@ -331,7 +331,9 @@ final class Notifier {
                     DayNote(q: p.q, day: date, profile: p.id, label: label(p), word: word, list: list, was: was, fire: fire)
                 }
                 if sb[k] == nil {
-                    if date == tmr && N.tmr { out.append(note(nil)) }
+                    // графік на сьогодні, який з'явився вже протягом дня (сьогодні його вже шукали, і не було)
+                    let late = date == K.key(now) && before?.today?.date == date && (N.tmr || N.chg)
+                    if (date == tmr && N.tmr) || late { out.append(note(nil)) }
                 } else if let b = sb[k], b.sig != v.sig {
                     out.append(note(b.off.isEmpty ? "без відключень" : Sched.hours(b.off)))
                 }

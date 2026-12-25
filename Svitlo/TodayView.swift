@@ -304,13 +304,22 @@ struct EmptyDay: View {
         .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 8)
     }
 
+    private func noneText(_ at: Date) -> String {
+        "На сайті обленерго графіка на сьогодні немає, перевірено о " + K.tm(at) + ". Він ще може з’явитися протягом дня."
+    }
+    private func hint(_ notified: Bool) -> String {
+        if yesterday { return "Програма не встигла його зберегти." }
+        if !tomorrow { return "Спробуйте оновити трохи пізніше." }
+        return "Обленерго зазвичай публікує його ввечері." + (notified ? " Щойно з’явиться — прийде сповіщення." : "")
+    }
     private var notYet: some View {
         let n = store.S.notif
+        let none = tomorrow || yesterday || store.loadErr != nil ? nil : store.S.data?.notAnnounced(Date())
         return VStack(spacing: 8) {
             SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
-            Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : "Графік на сьогодні ще не опубліковано")
+            Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : none != nil ? "Відключень на сьогодні не оголошено" : "Графік на сьогодні ще не опубліковано")
                 .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
-            Text(yesterday ? "Програма не встигла його зберегти." : tomorrow ? (n.on && n.tmr ? "Обленерго зазвичай публікує його ввечері. Щойно з’явиться — прийде сповіщення." : "Обленерго зазвичай публікує його ввечері.") : "Спробуйте оновити трохи пізніше.")
+            Text(none.map(noneText) ?? hint(n.on && n.tmr))
                 .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if tomorrow && !(n.on && n.tmr) {
