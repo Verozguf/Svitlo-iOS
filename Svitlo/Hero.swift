@@ -405,6 +405,43 @@ struct SeekRing: View {
     }
 }
 
+/// «Завтра» ще не опубліковано: маленьке кільце з променем навколо місяця
+struct WaitMoon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var calm = isCalm()
+    var body: some View {
+        ZStack {
+            Circle().stroke(lineWidth: 3).opacity(0.18).padding(1.5)
+            SeekRing(line: 3, on: !reduce && !calm, ink: Theme.ink).padding(1.5)
+            SVGIcon(d: Icons.moon, width: 1.8).frame(width: 25, height: 25)
+        }
+        .frame(width: 56, height: 56)
+        .opacity(0.7)
+        .modifier(CalmWatch(calm: $calm))
+        .accessibilityHidden(true)
+    }
+}
+
+/// «Вдома»: крапка стану пульсує, поки датчик на зв'язку
+struct BeatDot: View {
+    let color: Color
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var calm = isCalm()
+    @State private var go = false
+    var body: some View {
+        Circle().fill(color).frame(width: 10, height: 10)
+            .background {
+                Circle().fill(color)
+                    .scaleEffect(go ? 2.8 : 1)
+                    .opacity(go ? 0 : 0.55)
+                    .modifier(Loop(on: on && !reduce && !calm, anim: .easeOut(duration: 2.2).repeatForever(autoreverses: false), go: $go))
+            }
+            .modifier(CalmWatch(calm: $calm))
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Лампочка в кільці
 
 struct SVGShape: Shape {

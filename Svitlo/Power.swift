@@ -576,7 +576,11 @@ struct PowerView: View {
         let days = dayList(now)
         VStack(alignment: .leading, spacing: 0) {
             H2(t: "Світло вдома")
-            Mute(t: status(now)).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                BeatDot(color: dotColor, on: live).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                Mute(t: status(now)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 6)
             if days.isEmpty {
                 Mute(t: "Даних ще немає: датчик тільки підключили.").padding(.top, 14)
             } else {
@@ -588,6 +592,9 @@ struct PowerView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("powerView")
     }
+    /// датчик на зв'язку і стан відомий
+    private var live: Bool { store.power?.on != nil && store.power?.pending != true }
+    private var dotColor: Color { !live ? .gray : store.power?.on == true ? Color(hex: 0x2fb84f) : Color(hex: 0xe5484d) }
     private func dayList(_ now: Date) -> [PowerDay] {
         guard let p = store.power else { return [] }
         let q = store.cur.q, st = store

@@ -316,7 +316,7 @@ struct EmptyDay: View {
         let n = store.S.notif
         let none = tomorrow || yesterday || store.loadErr != nil ? nil : store.S.data?.notAnnounced(Date())
         return VStack(spacing: 8) {
-            SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55)
+            if tomorrow { WaitMoon() } else { SVGIcon(d: Icons.moon, width: 1.8).frame(width: 44, height: 44).opacity(0.55) }
             Text(yesterday ? "Графіка за вчора немає" : tomorrow ? "Графік на завтра ще не опубліковано" : none != nil ? "Відключень на сьогодні не оголошено" : "Графік на сьогодні ще не опубліковано")
                 .font(AppFont.unbounded(17, .bold)).multilineTextAlignment(.center)
             Text(none.map(noneText) ?? hint(n.on && n.tmr))

@@ -36,6 +36,9 @@ final class Store: ObservableObject {
     /// лічильник «анімувати списки й смужки» (перший показ, зміна дня чи графіка)
     @Published var animTick = 0
     @Published var swapDir: CGFloat = 0
+    /// коли на очах з'явився новий графік: смуга, що була порожня, плавно заповнюється
+    var arrivedAt = Date.distantPast
+    var justArrived: Bool { Date().timeIntervalSince(arrivedAt) < 2 }
     @Published var ob: String? = nil         // "first" | "add" | nil
     @Published var obFind = false
     @Published var scrollTopTick = 0
@@ -232,8 +235,8 @@ final class Store: ObservableObject {
                         let parts = k.split(separator: "|").map(String.init)
                         guard parts.count == 2, parts[1] == p.q else { continue }
                         if let b = before[k], b != after[k] { changed.append(pname(p) + (parts[0] == tk ? " (сьогодні)" : " (завтра)")) }
-                        else if before[k] == nil && parts[0] > tk { changed.append(pname(p) + ": є графік на завтра") }
-                        else if before[k] == nil && parts[0] == tk && oldDoc?.today?.date == tk { changed.append(pname(p) + ": є графік на сьогодні") }
+                        else if before[k] == nil && parts[0] > tk { arrivedAt = Date(); changed.append(pname(p) + ": є графік на завтра") }
+                        else if before[k] == nil && parts[0] == tk && oldDoc?.today?.date == tk { arrivedAt = Date(); changed.append(pname(p) + ": є графік на сьогодні") }
                     }
                 }
                 var seen = Set<String>()

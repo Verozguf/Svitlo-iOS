@@ -57,13 +57,17 @@ struct Bar: View {
     var drift: Bool? = nil      // верхній блок: смуга без графіка повільно рухається
     @State private var grown = true
     @State private var shimmer = false
+    @State private var fill: CGFloat = 1     // графік щойно з'явився: жовте заповнює смугу зліва направо
+    @State private var filling = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .topLeading) {
                 if let m {
-                    Theme.y
+                    if filling { Stripes() }
+                    Theme.y.scaleEffect(x: fill, y: 1, anchor: .leading)
                     ForEach(Array(m.was.enumerated()), id: \.offset) { _, o in
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(Theme.red, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
@@ -111,6 +115,7 @@ struct Bar: View {
         }
         .frame(height: size.h)
         .onChange(of: store.animTick) { _ in grow() }
+        .onChange(of: m == nil) { none in if !none && store.justArrived && !reduce { arrive() } }
         .onAppear { grow() }
         .accessibilityElement()
         .accessibilityLabel(label)
@@ -119,6 +124,18 @@ struct Bar: View {
     private var label: String {
         guard let m else { return store.S.data == nil ? "Графік завантажується" : "Графік ще не опубліковано" }
         return m.off.isEmpty ? "Відключень немає" : "Без світла " + m.off.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
+    }
+
+    /// спершу жовте, потім виростають відключення
+    private func arrive() {
+        filling = true
+        fill = 0.001
+        grown = false
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.4, 0.1, 0.3, 1, duration: 0.9)) { fill = 1 }
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.6).delay(0.65)) { grown = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { filling = false }
     }
 
     private func grow() {
