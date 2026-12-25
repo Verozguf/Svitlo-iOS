@@ -310,6 +310,7 @@ struct SwRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(on ? "увімкнено" : "вимкнено")   // вимикач намальований, сам VoiceOver його стану не знає
         .overlay(alignment: .top) { if top { Theme.line.frame(height: 1) } }
     }
 }

@@ -197,17 +197,7 @@ final class Store: ObservableObject {
         return Status(v: v, at: at, txt: base + tail, next: n)
     }
 
-    private func sigOf(_ D: Doc?) -> [String: String] {
-        var o: [String: String] = [:]
-        guard let D else { return o }
-        for part in [D.today, D.tomorrow] {
-            guard let part, part.sourceStatus != "not_published", let date = part.date, let qs = part.queues else { continue }
-            for (q, x) in qs {
-                if let out = x.outages { o[date + "|" + q] = out.map { $0.from + "-" + $0.to }.joined(separator: ",") }
-            }
-        }
-        return o
-    }
+    private func sigOf(_ D: Doc?) -> [String: String] { Notifier.sig(D).mapValues(\.sig) }
 
     // MARK: завантаження
 
@@ -243,6 +233,7 @@ final class Store: ObservableObject {
                         guard parts.count == 2, parts[1] == p.q else { continue }
                         if let b = before[k], b != after[k] { changed.append(pname(p) + (parts[0] == tk ? " (сьогодні)" : " (завтра)")) }
                         else if before[k] == nil && parts[0] > tk { changed.append(pname(p) + ": є графік на завтра") }
+                        else if before[k] == nil && parts[0] == tk && oldDoc?.today?.date == tk { changed.append(pname(p) + ": є графік на сьогодні") }
                     }
                 }
                 var seen = Set<String>()
@@ -410,7 +401,11 @@ final class Store: ObservableObject {
         var L = ["💡 \(pname(p)) · черга \(p.q)"]
         for (i, w) in [(0, "Сьогодні"), (1, "Завтра")] {
             let d = K.addDays(t, i)
-            guard let m = map[K.key(d)] else { L.append("\(w): графік ще не опубліковано"); continue }
+            guard let m = map[K.key(d)] else {
+                let said = i == 0 ? S.data?.notAnnounced(t) : nil
+                L.append(said.map { "\(w): відключень не оголошено (перевірено о \(K.tm($0)))" } ?? "\(w): графік ще не опубліковано")
+                continue
+            }
             let off = Sched.merged(m.off)
             let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
             L.append(""); L.append("\(w), \(K.dm(d)):")

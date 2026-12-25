@@ -119,8 +119,20 @@ final class LogicTests: XCTestCase {
         let s = store(doc([d1: day, d2: day]), profiles: profiles)
         let all = Notifier.shared.buildLead(s)
         XCTAssertLessThanOrEqual(all.count, 60)
-        let times = all.compactMap(fire)
+        let times = all.compactMap { $0.content.userInfo["at"] as? Double }
+        XCTAssertEqual(times.count, all.count)
         XCTAssertEqual(times, times.sorted(), "найближчі мають іти першими")
+    }
+
+    /// багато графіків: останній у списку теж отримує своє найближче попередження
+    func testLastProfileGetsLead() {
+        var day: [String: [[Int]]] = [:]
+        for q in QS { day[q] = stride(from: 300, to: 1400, by: 90).map { [$0, $0 + 30] } }
+        day["6.2"] = [[60, 90]]
+        let profiles = QS.enumerated().map { Profile(id: "p\($0.offset)", name: "", q: $0.element) }
+        let s = store(doc([d1: day, d2: day]), profiles: profiles)
+        s.S.notif.flip = false
+        XCTAssertTrue(leads(s).contains { $0.identifier.hasPrefix("lead-p11-") })
     }
 
     func testNothingWhenOffOrNotSetUp() {
@@ -599,6 +611,33 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(try empty(",\"unread\":true},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), "допис є, але не прочитано")
     }
 
+    /// графік на сьогодні опублікували ввечері, а програма побачила його лише вранці: теж треба сказати
+    func testScheduleMissedOvernight() {
+        let was = doc([d1: [:], d2: [:]]), now = doc([d2: ["3.1": [[960, 1200]]]])
+        let s = store(now)
+        XCTAssertEqual(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d2, 480)).map(\.title), ["Дім (3.1): графік на сьогодні"])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d2, 1260)).isEmpty, "відключення вже минули")
+    }
+
+    /// ті самі години іншими шматками — не «графік змінено»
+    func testSameHoursAreNotAChange() {
+        let a = doc([d1: ["3.1": [[600, 840]]]]), b = doc([d1: ["3.1": [[600, 720], [720, 840]]]])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: a, after: b, store: store(b), now: K.at(d1, 480)).isEmpty)
+    }
+
+    /// датчик замовк: час після останнього сигналу — «невідомо», а не «світло було»
+    func testSilentSensorIsUnknown() {
+        let ms = { (d: Date) in d.timeIntervalSince1970 * 1000 }
+        let p = Power(configured: true, on: nil, since: ms(K.at(d1, 300)), seen: ms(K.at(d1, 600)), log: [[ms(K.at(d1, 0)), 0], [ms(K.at(d1, 300)), 1]])
+        let days = PowerCalc.days(p, now: K.at(d2, 720)) { _ in nil }
+        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(days[0].unk, [[0, 1440]])
+        XCTAssertTrue(days[0].blind)
+        XCTAssertEqual(days[1].off, [[0, 300]])
+        XCTAssertEqual(days[1].unk, [[600, 1440]])
+        XCTAssertFalse(days[1].blind)
+    }
+
     /// день без графіка: віджет і Live Activity пояснюють, чому порожньо
     func testEmptyDayText() {
         XCTAssertEqual(Sched.emptyText(nil), "Графік на сьогодні ще не опубліковано")
@@ -623,5 +662,9 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(again?.body, "Сьогодні без світла 17:00–21:00. Було: 14:00–18:00.")
         XCTAssertEqual(Notifier.settle(x, waiting: [:], chg: true), x)
         XCTAssertNil(Notifier.settle(x, waiting: [:], chg: false))
+        // увечері 14–18, за ніч змінили й повернули назад — уранці мовчимо
+        var back = x
+        back.hours = "14:00–18:00"
+        XCTAssertNil(Notifier.settle(back, waiting: ["chg-3.1-" + d1: "14:00–18:00"], chg: true))
     }
 }
