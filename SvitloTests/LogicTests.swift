@@ -599,6 +599,20 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(try empty(",\"unread\":true},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), "допис є, але не прочитано")
     }
 
+    /// день без графіка: віджет і Live Activity пояснюють, чому порожньо
+    func testEmptyDayText() {
+        XCTAssertEqual(Sched.emptyText(nil), "Графік на сьогодні ще не опубліковано")
+        XCTAssertEqual(Sched.emptyText(K.at(d1, 635)), "Станом на 10:35 відключень не оголошено")
+        let now = Date()
+        var s = QState(name: "Дім", q: "3.1", v: -1, since: now, next: nil, today: nil, tomorrow: nil)
+        XCTAssertEqual(s.nextText(short: true), "ще не опубліковано")
+        s.said = now
+        XCTAssertEqual(s.nextText(short: true), "не оголошено")
+        s.none = true
+        XCTAssertEqual(s.nextText(short: true), "", "без зв'язку нічого не стверджуємо")
+        XCTAssertEqual(QState(name: "", q: "3.1", v: 0, since: now, next: nil, today: [], tomorrow: nil).nextText(), "")
+    }
+
     /// за ніч графік змінився кілька разів — уранці одне повідомлення з чинними годинами
     func testNightNotesSettle() {
         let x = Notifier.DayNote(q: "3.1", day: d1, profile: "a", label: "Дім (3.1)", word: "Сьогодні", list: "без світла 17:00–21:00", was: "16:00–20:00", fire: nil)

@@ -11,13 +11,15 @@ struct WidgetsPreview: View {
         let two = QState(name: "Батьки", q: "4.2", v: 1, since: now.addingTimeInterval(-5400),
                          next: Change(t: now.addingTimeInterval(1503), v: 0),
                          today: [[max(0, k - 90), min(1440, k + 25)], [1200, 1380]], tomorrow: nil)
-        let unk = QState(name: "Дача", q: "6.2", v: -1, since: now, next: nil, today: nil, tomorrow: nil)
+        let unk = QState(name: "Дача", q: "6.2", v: -1, since: now, next: nil, today: nil, tomorrow: nil, said: now.addingTimeInterval(-300))
+        let unkHome = withHome(unk, homeText(on: true, since: (now.timeIntervalSince1970 - 7200) * 1000, now: now))
         ScrollView {
             VStack(spacing: 16) {
                 HStack(spacing: 16) {
                     box(158, 158, Pal.of(0)) { SingleView(s: one, fam: .systemSmall, w: 158 - 26) }
                     box(158, 158, Pal.of(1)) { SingleView(s: two, fam: .systemSmall, w: 158 - 26) }
                 }
+                box(338, 158, Pal.of(-1)) { SingleView(s: unkHome, fam: .systemMedium, w: 338 - 30) }
                 box(338, 158, Pal.of(0)) { SingleView(s: one, fam: .systemMedium, w: 338 - 30) }
                 box(338, 158, Pal.neutral, P: 10) { MultiView(items: [one, two], large: false, w: 338 - 20) }
                 box(338, 354, Pal.of(1)) { SingleView(s: two, fam: .systemLarge, w: 338 - 30) }
@@ -36,7 +38,7 @@ struct WidgetsPreview: View {
         return c()
             .padding(.horizontal, p).padding(.top, p).padding(.bottom, P != nil ? p : p - 2)
             .frame(width: w, height: h, alignment: .topLeading)
-            .background(ZStack { pal.gradient; if SNOW { SnowLayer(seed: 11) } })
+            .background(ZStack { pal.gradient; if SNOW { SnowLayer(seed: 11).snowFade() } })
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
