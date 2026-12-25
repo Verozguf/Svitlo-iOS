@@ -36,6 +36,9 @@ final class Store: ObservableObject {
     /// лічильник «анімувати списки й смужки» (перший показ, зміна дня чи графіка)
     @Published var animTick = 0
     @Published var swapDir: CGFloat = 0
+    /// коли на очах з'явився новий графік: смуга, що була порожня, плавно заповнюється
+    var arrivedAt = Date.distantPast
+    var justArrived: Bool { Date().timeIntervalSince(arrivedAt) < 2 }
     @Published var ob: String? = nil         // "first" | "add" | nil
     @Published var obFind = false
     @Published var scrollTopTick = 0
@@ -197,17 +200,7 @@ final class Store: ObservableObject {
         return Status(v: v, at: at, txt: base + tail, next: n)
     }
 
-    private func sigOf(_ D: Doc?) -> [String: String] {
-        var o: [String: String] = [:]
-        guard let D else { return o }
-        for part in [D.today, D.tomorrow] {
-            guard let part, part.sourceStatus != "not_published", let date = part.date, let qs = part.queues else { continue }
-            for (q, x) in qs {
-                if let out = x.outages { o[date + "|" + q] = out.map { $0.from + "-" + $0.to }.joined(separator: ",") }
-            }
-        }
-        return o
-    }
+    private func sigOf(_ D: Doc?) -> [String: String] { Notifier.sig(D).mapValues(\.sig) }
 
     // MARK: завантаження
 
@@ -242,7 +235,8 @@ final class Store: ObservableObject {
                         let parts = k.split(separator: "|").map(String.init)
                         guard parts.count == 2, parts[1] == p.q else { continue }
                         if let b = before[k], b != after[k] { changed.append(pname(p) + (parts[0] == tk ? " (сьогодні)" : " (завтра)")) }
-                        else if before[k] == nil && parts[0] > tk { changed.append(pname(p) + ": є графік на завтра") }
+                        else if before[k] == nil && parts[0] > tk { arrivedAt = Date(); changed.append(pname(p) + ": є графік на завтра") }
+                        else if before[k] == nil && parts[0] == tk && oldDoc?.today?.date == tk { arrivedAt = Date(); changed.append(pname(p) + ": є графік на сьогодні") }
                     }
                 }
                 var seen = Set<String>()
@@ -312,7 +306,12 @@ final class Store: ObservableObject {
         }
     }
 
+    /// з якого боку в'їжджає нова вкладка
+    var tabDir: CGFloat = 0
+
     func show(_ v: String) {
+        let order = ["today", "profs", "power", "notif"]
+        if v != view { tabDir = (order.firstIndex(of: v) ?? 0) > (order.firstIndex(of: view) ?? 0) ? 24 : -24 }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) { view = v }
     }
 
@@ -410,7 +409,11 @@ final class Store: ObservableObject {
         var L = ["💡 \(pname(p)) · черга \(p.q)"]
         for (i, w) in [(0, "Сьогодні"), (1, "Завтра")] {
             let d = K.addDays(t, i)
-            guard let m = map[K.key(d)] else { L.append("\(w): графік ще не опубліковано"); continue }
+            guard let m = map[K.key(d)] else {
+                let said = i == 0 ? S.data?.notAnnounced(t) : nil
+                L.append(said.map { "\(w): відключень не оголошено (перевірено о \(K.tm($0)))" } ?? "\(w): графік ще не опубліковано")
+                continue
+            }
             let off = Sched.merged(m.off)
             let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
             L.append(""); L.append("\(w), \(K.dm(d)):")
@@ -425,12 +428,18 @@ final class Store: ObservableObject {
         return L.joined(separator: "\n")
     }
 
-    /// для знімків екрана в CI: -shotDemo 1 (світло є) або 2 (світла немає) — тестовий графік замість справжнього
+    /// для знімків екрана в CI: -shotDemo 1 (світло є), 2 (світла немає) або 3 (графіка на сьогодні немає) — тестовий графік замість справжнього
     static func demoDoc() -> Doc? {
         let mode = UserDefaults.standard.integer(forKey: "shotDemo")
         guard mode > 0 else { return nil }
         let now = Date(), m = K.minute(now) / 30 * 30
         let t = K.key(now), tm = K.key(K.addDays(now, 1))
+        if mode == 3 {
+            let at = ISO8601DateFormatter().string(from: now)
+            let none = "\"sourceStatus\":\"not_published\",\"queues\":{}"
+            let empty = "{\"today\":{\"date\":\"\(t)\",\(none)},\"tomorrow\":{\"date\":\"\(tm)\",\(none)},\"okAt\":\"\(at)\",\"updatedAt\":\"\(at)\",\"via\":\"hoe\"}"
+            return try? JSONDecoder().decode(Doc.self, from: Data(empty.utf8))
+        }
         func q(_ a: Int, _ b: Int) -> String { "{\"from\":\"\(fm(max(0, a)))\",\"to\":\"\(fm(min(1440, b)))\"}" }
         let o31 = mode == 1 ? q(m + 60, m + 240) + "," + q(1320, 1440) : q(m - 60, m + 120) + "," + q(1320, 1440)
         let o42 = q(480, 720) + "," + q(m - 30, m + 90)

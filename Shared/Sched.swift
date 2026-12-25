@@ -193,6 +193,13 @@ enum Sched {
     /// «Світло є» / «Світла немає» / «Графіка немає»
     static func label(_ v: Int) -> String { v == 0 ? "Світло є" : v == 1 ? "Світла немає" : "Графіка немає" }
 
+    /// Що писати, коли графіка на сьогодні немає. ok — коли сайт обленерго перевірено (Doc.notAnnounced).
+    /// З часом перевірки, бо віджет і Live Activity можуть довго висіти без оновлення.
+    static func emptyText(_ ok: Date?, short: Bool = false) -> String {
+        guard let ok else { return short ? "ще не опубліковано" : "Графік на сьогодні ще не опубліковано" }
+        return short ? "не оголошено" : "Станом на \(K.tm(ok)) відключень не оголошено"
+    }
+
     /// «Відключення о 16:00» / «Увімкнуть завтра о 06:00»
     static func nextText(_ n: Change?, now: Date) -> String {
         guard let n else { return "Змін за графіком більше немає" }

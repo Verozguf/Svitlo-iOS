@@ -14,6 +14,7 @@ enum ShareImage {
         let INK = UIColor(red: 0.063, green: 0.071, blue: 0.09, alpha: 1)
         let MUTE = UIColor(red: 0.373, green: 0.4, blue: 0.447, alpha: 1)
         let pn = store.pname(p)
+        let checked = store.S.data?.notAnnounced(t)   // замикання нижче не бачить store
         let status = "Зараз: " + store.statusLine(p.q).txt.replacingOccurrences(of: " · ", with: ", ")
 
         let fmt = UIGraphicsImageRendererFormat()
@@ -46,7 +47,9 @@ enum ShareImage {
                 let d = K.addDays(t, i), m = map[K.key(d)]
                 text((i > 0 ? "Завтра" : "Сьогодні") + ", " + K.dm(d), 64, y, U(big ? 40 : 34), INK)
                 y += big ? 40 : 30
-                guard let m else { text("Графік ще не опубліковано", 64, y + 34, M(32, "Bold"), MUTE); y += 90; return }
+                guard let m else {
+                    let said = i == 0 ? checked : nil
+                    text(said.map { "Відключень не оголошено, перевірено о " + K.tm($0) } ?? "Графік ще не опубліковано", 64, y + 34, M(32, "Bold"), MUTE); y += 90; return }
                 let bh: CGFloat = big ? 56 : 44, bx: CGFloat = 64, bw = W - 128
                 y += 18
                 g.saveGState()
@@ -60,7 +63,7 @@ enum ShareImage {
                     text(pad(h), bx + bw * CGFloat(h) / 24, y + bh + 34, M(24), MUTE, align: h == 0 ? .left : h == 24 ? .right : .center)
                 }
                 y += bh + 60
-                let off = m.off.sorted { $0[0] < $1[0] }
+                let off = Sched.merged(m.off)
                 let tot = off.reduce(0) { $0 + $1[1] - $1[0] }
                 if off.isEmpty { text("Відключень немає ✅", 64, y + 40, M(40, "ExtraBold"), INK); y += 90; return }
                 let per = big ? min(off.count, 5) : min(off.count, 3)

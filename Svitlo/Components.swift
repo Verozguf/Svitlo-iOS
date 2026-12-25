@@ -54,15 +54,20 @@ struct Bar: View {
     var size: BarSize = .normal
     var showNow = false
     var ring: Color? = nil
+    var drift: Bool? = nil      // верхній блок: смуга без графіка повільно рухається
     @State private var grown = true
     @State private var shimmer = false
+    @State private var fill: CGFloat = 1     // графік щойно з'явився: жовте заповнює смугу зліва направо
+    @State private var filling = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .topLeading) {
                 if let m {
-                    Theme.y
+                    if filling { Stripes() }
+                    Theme.y.scaleEffect(x: fill, y: 1, anchor: .leading)
                     ForEach(Array(m.was.enumerated()), id: \.offset) { _, o in
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(Theme.red, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
@@ -74,6 +79,8 @@ struct Bar: View {
                             .frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * w), height: size.h)
                             .scaleEffect(x: grown ? 1 : 0.001, y: 1, anchor: .leading)
                             .offset(x: CGFloat(o[0]) / 1440 * w)
+                            .animation(reduce ? nil : EASE, value: o)   // інший день чи графік: відключення переїжджає на нове місце
+                            .transition(.opacity)
                     }
                     if size != .sm {
                         ForEach(1..<8, id: \.self) { i in
@@ -82,7 +89,7 @@ struct Bar: View {
                         }
                     }
                 } else {
-                    Stripes()
+                    if let drift { DriftStripes(on: drift).frame(width: w + 16, height: size.h).offset(x: -16) } else { Stripes() }
                     if store.S.data == nil && store.loadErr == nil {
                         LinearGradient(colors: [.gray.opacity(0.12), .gray.opacity(0.25), .gray.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
                             .offset(x: shimmer ? w : -w)
@@ -109,7 +116,10 @@ struct Bar: View {
             }
         }
         .frame(height: size.h)
-        .onChange(of: store.animTick) { _ in grow() }
+        .onChange(of: m == nil) { none in
+            if none || reduce { return }
+            if store.justArrived { arrive() } else { grow() }
+        }
         .onAppear { grow() }
         .accessibilityElement()
         .accessibilityLabel(label)
@@ -118,6 +128,18 @@ struct Bar: View {
     private var label: String {
         guard let m else { return store.S.data == nil ? "Графік завантажується" : "Графік ще не опубліковано" }
         return m.off.isEmpty ? "Відключень немає" : "Без світла " + m.off.map { fm($0[0]) + "–" + fm($0[1]) }.joined(separator: ", ")
+    }
+
+    /// спершу жовте, потім виростають відключення
+    private func arrive() {
+        filling = true
+        fill = 0.001
+        grown = false
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.4, 0.1, 0.3, 1, duration: 0.9)) { fill = 1 }
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.6).delay(0.65)) { grown = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { filling = false }
     }
 
     private func grow() {
@@ -157,6 +179,20 @@ struct Stripes: View {
                 x += 16
             }
         }
+    }
+}
+
+/// смуги, що повільно їдуть праворуч: крок візерунка — 16
+struct DriftStripes: View {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var calm = isCalm()
+    @State private var go = false
+    var body: some View {
+        Stripes()
+            .offset(x: go ? 16 : 0)
+            .modifier(Loop(on: on && !reduce && !calm, anim: .linear(duration: 2.4).repeatForever(autoreverses: false), go: $go))
+            .modifier(CalmWatch(calm: $calm))
     }
 }
 
@@ -310,6 +346,7 @@ struct SwRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(on ? "увімкнено" : "вимкнено")   // вимикач намальований, сам VoiceOver його стану не знає
         .overlay(alignment: .top) { if top { Theme.line.frame(height: 1) } }
     }
 }

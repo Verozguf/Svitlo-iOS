@@ -119,8 +119,20 @@ final class LogicTests: XCTestCase {
         let s = store(doc([d1: day, d2: day]), profiles: profiles)
         let all = Notifier.shared.buildLead(s)
         XCTAssertLessThanOrEqual(all.count, 60)
-        let times = all.compactMap(fire)
+        let times = all.compactMap { $0.content.userInfo["at"] as? Double }
+        XCTAssertEqual(times.count, all.count)
         XCTAssertEqual(times, times.sorted(), "найближчі мають іти першими")
+    }
+
+    /// багато графіків: останній у списку теж отримує своє найближче попередження
+    func testLastProfileGetsLead() {
+        var day: [String: [[Int]]] = [:]
+        for q in QS { day[q] = stride(from: 300, to: 1400, by: 90).map { [$0, $0 + 30] } }
+        day["6.2"] = [[60, 90]]
+        let profiles = QS.enumerated().map { Profile(id: "p\($0.offset)", name: "", q: $0.element) }
+        let s = store(doc([d1: day, d2: day]), profiles: profiles)
+        s.S.notif.flip = false
+        XCTAssertTrue(leads(s).contains { $0.identifier.hasPrefix("lead-p11-") })
     }
 
     func testNothingWhenOffOrNotSetUp() {
@@ -403,6 +415,10 @@ final class LogicTests: XCTestCase {
         let t = Date(timeIntervalSince1970: 1_800_000_059.7)
         XCTAssertEqual(Array(Beat(60).entries(from: t, mode: .normal).prefix(2)).map(\.timeIntervalSince1970), [1_800_000_000, 1_800_000_060])
         XCTAssertEqual(Array(Beat(1, on: false).entries(from: t, mode: .normal)).count, 1, "за екраном відлік стоїть")
+        XCTAssertEqual(WaitDots.wave(0), 0, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(0.45), 1, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(1.2), 0, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(-0.2), 0, accuracy: 0.001)   // друга крапка на самому початку
         XCTAssertEqual(CountdownLive.text(Date(timeIntervalSince1970: 3725), Date(timeIntervalSince1970: 0)), "1:02:05")
     }
 
@@ -562,5 +578,127 @@ final class LogicTests: XCTestCase {
         AppLinks.handleShortcut("p:a", s)
         XCTAssertEqual(s.selDay, 0)
         XCTAssertEqual(s.view, "today")
+    }
+
+    /// графік з'явився вночі, а повідомлення прийде вранці: «завтра» тоді вже «сьогодні»
+    func testNightNoteSaysToday() {
+        let quiet = Quiet(on: true, from: 1380, to: 420)
+        let was = doc([d1: ["3.1": [[600, 840]]]])
+        let now = doc([d1: ["3.1": [[600, 840]]], d2: ["3.1": [[960, 1200]]]])
+        let s = store(now, quiet: quiet)
+        let night = Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 1410))
+        XCTAssertEqual(night.map(\.title), ["Дім (3.1): графік на сьогодні"])
+        XCTAssertEqual(night.first?.body, "Сьогодні без світла 16:00–20:00.")
+        XCTAssertEqual(night.first?.fire, K.at(d2, 420))
+        let day = Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 1200))
+        XCTAssertEqual(day.first?.title, "Дім (3.1): графік на завтра")
+        XCTAssertNil(day.first?.fire)
+        // зміна за день, що до ранку мине, нікому не потрібна
+        let late = doc([d1: ["3.1": [[600, 900]]]])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: late, store: s, now: K.at(d1, 1410)).isEmpty)
+    }
+
+    /// графіка на сьогодні зранку не було, а вдень він з'явився — про це теж треба сказати
+    func testScheduleAppearsDuringTheDay() throws {
+        let was = doc([d1: [:]]), now = doc([d1: ["3.1": [[960, 1200]]]])
+        let s = store(now)
+        XCTAssertEqual(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 720)).map(\.title), ["Дім (3.1): графік на сьогодні"])
+        // збережене — ще вчорашнє: графік на сьогодні міг бути відомий давно, тож мовчимо
+        XCTAssertTrue(Notifier.shared.dayNotes(before: doc([d1: [:]]), after: doc([d2: ["3.1": [[960, 1200]]]]), store: s, now: K.at(d2, 720)).isEmpty)
+
+        func empty(_ x: String) throws -> Doc {
+            try JSONDecoder().decode(Doc.self, from: Data(("{\"okAt\":\"" + ISO8601DateFormatter().string(from: K.at(d1, 600)) + "\",\"today\":{\"date\":\"" + d1 + "\",\"sourceStatus\":\"not_published\",\"queues\":{}" + x + "}").utf8))
+        }
+        XCTAssertEqual(try empty("},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), K.at(d1, 600))
+        XCTAssertNil(try empty("},\"via\":\"hoe\"").notAnnounced(K.at(d1, 700)), "сайт перевірено давно")
+        XCTAssertNil(try empty("},\"via\":\"stale\"").notAnnounced(K.at(d1, 630)))
+        XCTAssertNil(try empty(",\"unread\":true},\"via\":\"hoe\"").notAnnounced(K.at(d1, 630)), "допис є, але не прочитано")
+    }
+
+    /// графік на сьогодні опублікували ввечері, а програма побачила його лише вранці: теж треба сказати
+    func testScheduleMissedOvernight() {
+        let was = doc([d1: [:], d2: [:]]), now = doc([d2: ["3.1": [[960, 1200]]]])
+        let s = store(now)
+        XCTAssertEqual(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d2, 480)).map(\.title), ["Дім (3.1): графік на сьогодні"])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d2, 1260)).isEmpty, "відключення вже минули")
+    }
+
+    /// ті самі години іншими шматками — не «графік змінено»
+    func testSameHoursAreNotAChange() {
+        let a = doc([d1: ["3.1": [[600, 840]]]]), b = doc([d1: ["3.1": [[600, 720], [720, 840]]]])
+        XCTAssertTrue(Notifier.shared.dayNotes(before: a, after: b, store: store(b), now: K.at(d1, 480)).isEmpty)
+    }
+
+    /// датчик замовк: час після останнього сигналу — «невідомо», а не «світло було»
+    func testSilentSensorIsUnknown() {
+        let ms = { (d: Date) in d.timeIntervalSince1970 * 1000 }
+        let p = Power(configured: true, on: nil, since: ms(K.at(d1, 300)), seen: ms(K.at(d1, 600)), log: [[ms(K.at(d1, 0)), 0], [ms(K.at(d1, 300)), 1]])
+        let days = PowerCalc.days(p, now: K.at(d2, 720)) { _ in nil }
+        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(days[0].unk, [[0, 1440]])
+        XCTAssertTrue(days[0].blind)
+        XCTAssertEqual(days[1].off, [[0, 300]])
+        XCTAssertEqual(days[1].unk, [[600, 1440]])
+        XCTAssertFalse(days[1].blind)
+    }
+
+    /// день без графіка: віджет і Live Activity пояснюють, чому порожньо
+    func testEmptyDayText() {
+        XCTAssertEqual(Sched.emptyText(nil), "Графік на сьогодні ще не опубліковано")
+        XCTAssertEqual(Sched.emptyText(K.at(d1, 635)), "Станом на 10:35 відключень не оголошено")
+        let now = Date()
+        var s = QState(name: "Дім", q: "3.1", v: -1, since: now, next: nil, today: nil, tomorrow: nil)
+        XCTAssertEqual(s.nextText(short: true), "ще не опубліковано")
+        s.said = now
+        XCTAssertEqual(s.nextText(short: true), "не оголошено")
+        s.none = true
+        XCTAssertEqual(s.nextText(short: true), "", "без зв'язку нічого не стверджуємо")
+        XCTAssertEqual(QState(name: "", q: "3.1", v: 0, since: now, next: nil, today: [], tomorrow: nil).nextText(), "")
+    }
+
+    /// за ніч графік змінився кілька разів — уранці одне повідомлення з чинними годинами
+    func testNightNotesSettle() {
+        let x = Notifier.DayNote(q: "3.1", day: d1, profile: "a", label: "Дім (3.1)", word: "Сьогодні", list: "без світла 17:00–21:00", was: "16:00–20:00", fire: nil)
+        let new = Notifier.settle(x, waiting: ["tmr-3.1-" + d1: ""], chg: false)
+        XCTAssertEqual(new?.id, "tmr-3.1-" + d1)
+        XCTAssertEqual(new?.body, "Сьогодні без світла 17:00–21:00.")
+        let again = Notifier.settle(x, waiting: ["chg-3.1-" + d1: "14:00–18:00"], chg: true)
+        XCTAssertEqual(again?.body, "Сьогодні без світла 17:00–21:00. Було: 14:00–18:00.")
+        XCTAssertEqual(Notifier.settle(x, waiting: [:], chg: true), x)
+        XCTAssertNil(Notifier.settle(x, waiting: [:], chg: false))
+        // увечері 14–18, за ніч змінили й повернули назад — уранці мовчимо
+        var back = x
+        back.hours = "14:00–18:00"
+        XCTAssertNil(Notifier.settle(back, waiting: ["chg-3.1-" + d1: "14:00–18:00"], chg: true))
+    }
+
+    /// Apple Watch: лише найважливіше, без застарілого «0:00» і без повтору того, що й так видно
+    func testWatchText() {
+        let now = Date(), end = now.addingTimeInterval(3600)
+        func st(_ v: Int, _ until: Date?, home: String? = nil, on: Bool? = nil) -> SvitloAttributes.ContentState {
+            SvitloAttributes.ContentState(v: v, since: now, until: until, nextV: v == 1 ? 0 : 1, nextText: "далі", home: home, homeOn: on)
+        }
+        let a = WatchText(st(1, end), stale: false)
+        XCTAssertEqual([a.title, a.note], ["Світла немає", "далі"])
+        XCTAssertEqual(a.until, end)
+        // телефон не встиг оновити відлік: стан уже змінився за графіком
+        let b = WatchText(st(1, end), stale: true)
+        XCTAssertEqual([b.title, b.note], ["Світло є", "За графіком з " + K.tm(end)])
+        XCTAssertNil(b.until)
+        // датчик удома: пишемо лише тоді, коли він каже інше, ніж графік
+        XCTAssertEqual(WatchText(st(0, end, home: "Вдома світло є · з 10:36", on: true), stale: false).note, "далі")
+        XCTAssertEqual(WatchText(st(1, end, home: "Вдома світло є · з 10:36", on: true), stale: false).note, "Вдома світло є · з 10:36")
+        // день без графіка
+        let d = WatchText(st(-1, nil, home: "Вдома світло є · з 10:36", on: true), stale: false)
+        XCTAssertEqual([d.title, d.main, d.note], ["Графіка немає", "Вдома світло є", "з 10:36"])
+        XCTAssertEqual(WatchText(st(-1, nil), stale: false).note, "далі")
+    }
+
+    /// відлік, запущений попередньою версією, читається й після оновлення програми
+    func testOldLiveStateDecodes() throws {
+        let old = #"{"v":1,"since":0,"until":3600,"nextV":0,"nextText":"Увімкнуть о 16:00"}"#
+        let s = try JSONDecoder().decode(SvitloAttributes.ContentState.self, from: Data(old.utf8))
+        XCTAssertNil(s.homeOn)
+        XCTAssertEqual(s.nextText, "Увімкнуть о 16:00")
     }
 }

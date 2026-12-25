@@ -108,8 +108,11 @@ jobs:
           shot 6-settings-power -view notif -demoPower 1 -demoUpdate 1 -shotScroll 9
           shot 7-profiles -view profs
           xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; sleep 10; xcrun simctl io $UDID screenshot shots/8-widgets.png; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 2; sleep 10; xcrun simctl io $UDID screenshot shots/11-watch.png; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl ui $UDID appearance dark
           shot 9-dark-home -view power -demoPower 1
+          xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 3 -demoPower 1; sleep 10
+          for i in 1 2 3; do xcrun simctl io $UDID screenshot shots/10-dark-empty-$i.png; sleep 1; done; xcrun simctl terminate $UDID ua.svitlo.app
           for f in shots/*.png; do sips -Z 1000 $f >/dev/null; done
           cd shots && git init -q -b ios-shots && git add -A
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Знімки ${{ github.run_number }} (${{ github.sha }})"

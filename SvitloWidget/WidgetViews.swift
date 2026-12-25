@@ -19,10 +19,13 @@ struct QState {
     var none = false           // ні мережі, ні збереженого графіка
     var got: Date? = nil       // коли графік справді взято з мережі (для «↻ 12:43»)
     var home: String? = nil    // датчик удома (перший графік, лише з кодом у налаштуваннях віджета)
+    var said: Date? = nil      // графіка на сьогодні немає: коли перевірено, що обленерго його не оголошувало
 
     static func at(_ doc: Doc?, q: String, name: String, _ t: Date, stale: Bool) -> QState {
         let map = Sched.dayMap(doc, q)
-        return at(map, Track(map), q: q, name: name, t, stale: stale, none: doc == nil)
+        var s = at(map, Track(map), q: q, name: name, t, stale: stale, none: doc == nil)
+        s.said = doc?.notAnnounced(t)
+        return s
     }
 
     /// те саме, коли графік уже розібрано: у розкладі віджета десятки моментів для однієї черги
@@ -45,8 +48,13 @@ struct QState {
     var who: String { (name.isEmpty ? "" : name + " · ") + "черга " + q }
     var whoShort: String { (name.isEmpty ? "" : name + " · ") + q }
 
+    /// графіка на сьогодні немає: не порожнє місце, а чому так
+    func emptyText(short: Bool = false) -> String? {
+        v == -1 && !none ? Sched.emptyText(said, short: short) : nil
+    }
+
     func nextText(short: Bool = false) -> String {
-        guard let n = next else { return "" }
+        guard let n = next else { return emptyText(short: short) ?? "" }
         if n.v == -1 { return short ? "далі невідомо" : "до кінця опублікованого графіка" }
         let tmr = K.dayDiff(n.t, at) > 0 ? " завтра" : ""
         return (short ? "до " : n.v == 0 ? "дадуть о " : "вимкнуть о ") + K.tm(n.t) + tmr
@@ -178,9 +186,11 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? 
     let ts = Array(Set(points)).filter { $0 >= now }.sorted().prefix(100)
     let entries = ts.map { t -> Entry in
         var items: [QState] = []
+        let said = doc?.notAnnounced(t)
         for p in plans {
             var x = QState.at(p.map, p.tr, q: p.q, name: p.name, t, stale: stale, none: doc == nil)
             x.got = got
+            x.said = said
             items.append(x)
         }
         // стан удома — з мережі: якщо iOS понад 2 год не дала віджету оновитися, не показуємо застаріле як правду
@@ -291,7 +301,7 @@ struct WidgetRoot: View {
                 }
             }
             .containerBackground(for: .widget) {
-                ZStack { pal.gradient; if SNOW { SnowLayer(seed: wseed(e.date)) } }
+                ZStack { pal.gradient; if SNOW { SnowLayer(seed: wseed(e.date)).snowFade() } }
             }
             }
         }
@@ -313,6 +323,8 @@ struct StandByView: View {
                     .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.5)
                 Text(s.nextText(short: true)).font(.system(size: 13, weight: .semibold)).opacity(0.8).lineLimit(1)
+            } else if let t = s.emptyText() {
+                Text(t).font(.system(size: 15, weight: .semibold)).opacity(0.8).lineLimit(3).minimumScaleFactor(0.7)
             }
         }
         .foregroundColor(tint)
@@ -356,16 +368,22 @@ struct SingleView: View {
                             Text(t).font(.system(size: small ? 13 : large ? 16 : 14, weight: .bold)).foregroundColor(th.sub)
                                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 1)
                         }
+                    } else if let t = s.emptyText() {
+                        Text(t).font(.system(size: small ? 13 : large ? 17 : 15, weight: .bold)).foregroundColor(th.ink)
+                            .lineLimit(small ? 3 : 2).minimumScaleFactor(0.7).padding(.top, 3)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let h = s.home { HomePill(h: h, th: th, small: small).padding(.top, 4) }
+                    // без графіка датчик — єдине, що відомо напевно: пігулка більша
+                    if let h = s.home { HomePill(h: h, th: th, small: small, big: s.v == -1 && !small, tight: !large && s.today != nil).padding(.top, s.v == -1 ? 8 : 4) }
                 }
-                if !small && !large && !s.none {
+                // без графіка на сьогодні праворуч писати нічого: самотнє «Сьогодні» лише збивало з пантелику
+                if !small && !large && !s.none && s.today != nil {
                     Spacer(minLength: 6)
                     let rest = (s.today ?? []).filter { $0[1] > nm }
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(s.today != nil ? (rest.isEmpty ? "Сьогодні більше" : "Сьогодні без світла") : "Сьогодні")
+                        Text(rest.isEmpty ? "Сьогодні більше" : "Сьогодні без світла")
                             .font(.system(size: 11, weight: .semibold)).foregroundColor(th.sub)
-                        if s.today != nil && rest.isEmpty {
+                        if rest.isEmpty {
                             Text("без відключень").font(.system(size: 14, weight: .bold)).foregroundColor(th.ink)
                         }
                         ForEach(Array(rest.prefix(3).enumerated()), id: \.offset) { _, o in
@@ -493,6 +511,8 @@ struct TileView: View {
                 if s.next != nil {
                     Text(s.nextText(short: true)).font(.system(size: 12, weight: .bold)).foregroundColor(th.ink).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 2)
                     if let t = s.timer { Text(t).font(.system(size: 11, weight: .bold)).foregroundColor(th.sub).lineLimit(1).minimumScaleFactor(0.7) }
+                } else if let t = s.emptyText() {
+                    Text(t).font(.system(size: 12, weight: .bold)).foregroundColor(th.ink).lineLimit(3).minimumScaleFactor(0.8).padding(.top, 2)
                 }
             }
             Spacer(minLength: 2)
@@ -589,6 +609,14 @@ struct WTicks: View {
     }
 }
 
+extension View {
+    /// сніг блідне ліворуч, де написи, щоб сніжинки не зливалися з літерами
+    func snowFade() -> some View {
+        mask(LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0), .init(color: .black.opacity(0.28), location: 0.6),
+                                    .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing))
+    }
+}
+
 /// прозорий шар зі сніжинками (snowLayer на сайті)
 struct SnowLayer: View {
     let seed: Int
@@ -609,6 +637,58 @@ struct SnowLayer: View {
     }
 }
 
+// MARK: - Apple Watch (відлік у «Стосі» годинника, окрема програма не потрібна)
+
+/// Три рядки: стан і назва графіка, великий таймер, смужка часу й коли зміниться. Кольори темні, з теплим чи синім
+/// відтінком: яскраве жовте тло на зап'ясті сліпило б і садило батарею. З опущеною рукою (Always On) — чорне тло без снігу.
+/// Системні шрифти: власні шрифти програми на годиннику недоступні.
+struct WatchLiveView: View {
+    @Environment(\.isLuminanceReduced) var dim
+    let a: SvitloAttributes
+    let s: SvitloAttributes.ContentState
+    var stale = false
+
+    static func ground(_ v: Int) -> Color { Color(hex: v == 0 ? 0x2e2600 : v == 1 ? 0x062457 : 0x1b1e26) }
+
+    var body: some View {
+        let t = WatchText(s, stale: stale)
+        let tint: Color = t.v == 0 ? Theme.y : t.v == 1 ? Color(hex: 0x8dbbff) : Color(hex: 0xaab2c2)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Image(systemName: t.v == 0 ? "lightbulb.fill" : t.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(t.title).font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+                Spacer(minLength: 4)
+                Text(a.name).font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.55)).lineLimit(1)
+            }
+            .foregroundColor(tint)
+            if let u = t.until {
+                Text(timerInterval: Date()...max(u, Date()), countsDown: true)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundColor(dim ? tint : .white)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if u > s.since {
+                    ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .progressViewStyle(.linear).tint(tint)
+                }
+            } else if let m = t.main {
+                Text(m).font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            Text(t.note).font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundColor(.white.opacity(0.75))
+                .lineLimit(t.until == nil && t.main == nil ? 3 : 1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background { if s.winter == true && !dim { SnowLayer(seed: 4).snowFade().opacity(0.45) } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Екран блокування
 
 struct CircleView: View {
@@ -622,7 +702,7 @@ struct CircleView: View {
                     .rotationEffect(.degrees(-90)).padding(3.5)
             }
             VStack(spacing: 1) {
-                Image(systemName: s.v == 1 ? "lightbulb.slash.fill" : "lightbulb.fill")
+                Image(systemName: s.v == 1 ? "lightbulb.slash.fill" : s.v == 0 ? "lightbulb.fill" : "lightbulb")
                     .font(.system(size: has ? 15 : 22, weight: .semibold))
                 if has, let n = s.next {
                     Text(K.tm(n.t)).font(.system(size: 14, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
@@ -644,6 +724,8 @@ struct RectView: View {
             if s.next != nil {
                 Text(s.nextText()).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
                 if s.home == nil, let t = s.timer { Text(t).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7) }
+            } else if let t = s.emptyText() {
+                Text(t).font(.system(size: 13)).lineLimit(s.home == nil ? 2 : 1).minimumScaleFactor(0.7)
             }
             // справжній стан удома (з кодом датчика) — замість таймера, бо рядків лише три
             if let h = s.home {
@@ -659,14 +741,17 @@ struct RectView: View {
 /// «● Вдома світло є · з вчора 17:31» — як пігулка вгорі програми: вогник і напівпрозоре тло
 struct HomePill: View {
     let h: String, th: Pal, small: Bool
+    var big = false
+    var tight = false   // середній віджет: праворуч ще години, довгий напис не вміщався
     var body: some View {
+        let brief = small || (tight && h.count > 26)
         let dot: Color = h.hasPrefix("Вдома світло є") ? Color(red: 0.2, green: 0.78, blue: 0.35)
             : h.hasPrefix("Вдома світла немає") ? Color(red: 0.3, green: 0.55, blue: 1) : Color.gray
         HStack(spacing: small ? 5 : 7) {
-            Circle().fill(dot).frame(width: small ? 7 : 9, height: small ? 7 : 9)
-            // на малому віджеті коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
-            Text(small ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
-                .font(.system(size: small ? 11 : 13, weight: .bold)).foregroundColor(th.ink)
+            Circle().fill(dot).frame(width: small ? 7 : big ? 10 : 9, height: small ? 7 : big ? 10 : 9)
+            // де тісно — коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
+            Text(brief ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
+                .font(.system(size: small ? 11 : big ? 15 : 13, weight: small ? .semibold : .medium)).foregroundColor(th.ink)
                 .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, small ? 8 : 10).padding(.vertical, small ? 4 : 5)

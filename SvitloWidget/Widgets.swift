@@ -15,6 +15,7 @@ struct SvitloWidgets: WidgetBundle {
         StatusWidget()
         SvitloLive()
         if #available(iOS 18.0, *) { SvitloControl() }
+        if #available(iOS 18.0, *) { SvitloWatchControl() }
     }
 }
 
@@ -140,7 +141,7 @@ struct StatusWidget: Widget {
 struct SvitloLive: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SvitloAttributes.self) { ctx in
-            LiveContent(a: ctx.attributes, s: ctx.state)
+            LiveContent(a: ctx.attributes, s: ctx.state, stale: ctx.isStale)
         } dynamicIsland: { ctx in
             SvitloLive.island(ctx)
         }
@@ -171,7 +172,7 @@ struct SvitloLive: Widget {
             DynamicIslandExpandedRegion(.bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(ctx.attributes.name) · черга \(ctx.attributes.q) · \(s.nextText)")
-                        .font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                        .font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(s.v == -1 ? 2 : 1)
                     if let h = s.home {
                         Text(h).font(AppFont.manrope(13, .bold)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
                     }
@@ -182,7 +183,7 @@ struct SvitloLive: Widget {
                     if s.winter == true { LiveGarland(lit: s.v != 1).frame(height: 16) }
                 }
                 .padding(.horizontal, 4)
-                .background { if s.winter == true { SnowLayer(seed: 5).opacity(0.7) } }
+                .background { if s.winter == true { SnowLayer(seed: 5).snowFade().opacity(0.7) } }
             }
         } compactLeading: {
             HStack(spacing: 2) {
@@ -200,7 +201,7 @@ struct SvitloLive: Widget {
                 Text(s.v == 0 ? "є" : s.v == 1 ? "нема" : "—").foregroundColor(tint)
             }
         } minimal: {
-            Image(systemName: s.v == 0 ? "lightbulb.fill" : "lightbulb.slash.fill").foregroundColor(tint)
+            Image(systemName: s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb").foregroundColor(tint)
         }
         .keylineTint(tint)
     }
@@ -221,9 +222,10 @@ extension WidgetConfiguration {
 struct LiveContent: View {
     let a: SvitloAttributes
     let s: SvitloAttributes.ContentState
+    let stale: Bool
     var body: some View {
         if #available(iOS 18.0, *) {
-            LiveFamilyView(a: a, s: s)
+            LiveFamilyView(a: a, s: s, stale: stale)
         } else {
             LockView(a: a, s: s)
                 .activityBackgroundTint(Theme.heroBG(s.v))
@@ -235,70 +237,21 @@ struct LiveContent: View {
 @available(iOS 18.0, *)
 struct LiveFamilyView: View {
     @Environment(\.activityFamily) var family
+    @Environment(\.isLuminanceReduced) var dim
     let a: SvitloAttributes
     let s: SvitloAttributes.ContentState
+    let stale: Bool
 
     var body: some View {
         if family == .small {
-            WatchLiveView(a: a, s: s)
-                .activityBackgroundTint(Color.black)
+            WatchLiveView(a: a, s: s, stale: stale)
+                .activityBackgroundTint(dim ? Color.black : WatchLiveView.ground(WatchText(s, stale: stale).v))
                 .activitySystemActionForegroundColor(.white)
         } else {
             LockView(a: a, s: s)
                 .activityBackgroundTint(Theme.heroBG(s.v))
                 .activitySystemActionForegroundColor(Theme.heroInk(s.v))
         }
-    }
-}
-
-/// Відлік на Apple Watch: значок у колі, стан, великий таймер і коли зміниться.
-/// Системні шрифти: власні шрифти програми на годиннику недоступні.
-struct WatchLiveView: View {
-    let a: SvitloAttributes
-    let s: SvitloAttributes.ContentState
-
-    var tint: Color { s.v == 1 ? Color(hex: 0x86b6ff) : s.v == 0 ? Theme.y : .gray }
-    var icon: String { s.v == 0 ? "lightbulb.fill" : s.v == 1 ? "lightbulb.slash.fill" : "lightbulb" }
-    var short: String { s.v == 0 ? "Світло є" : s.v == 1 ? "Світла немає" : "Графіка немає" }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            ZStack {
-                Circle().fill(tint.opacity(0.22))
-                if let u = s.until, u > s.since {
-                    ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                        .progressViewStyle(.circular)
-                        .tint(tint)
-                }
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(tint)
-            }
-            .frame(width: 36, height: 36)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(short)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundColor(tint)
-                    .lineLimit(1)
-                if let u = s.until {
-                    Text(timerInterval: Date()...max(u, Date()), countsDown: true)
-                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                Text(s.nextText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundColor(.white.opacity(0.65))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -316,7 +269,11 @@ struct LockView: View {
                         .font(AppFont.unbounded(30, .medium).monospacedDigit())
                 }
                 Text(s.nextText).font(AppFont.manrope(14, .bold))
-                if let h = s.home { Text(h).font(AppFont.manrope(13, .bold)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.7) }
+                // без графіка датчик удома — найважливіше, тож більшим шрифтом
+                if let h = s.home {
+                    Text(h).font(AppFont.manrope(s.v == -1 ? 17 : 13, .bold)).opacity(s.v == -1 ? 1 : 0.85)
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.top, s.v == -1 ? 4 : 0)
+                }
                 if let u = s.until, u > s.since {
                     ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                         .tint(Theme.heroInk(s.v))
@@ -330,7 +287,7 @@ struct LockView: View {
         .foregroundColor(Theme.heroInk(s.v))
         .padding(16)
         .padding(.top, s.winter == true ? 6 : 0)
-        .background { if s.winter == true { SnowLayer(seed: 11) } }
+        .background { if s.winter == true { SnowLayer(seed: 11).snowFade() } }
         .overlay(alignment: .top) {
             if s.winter == true { LiveGarland(lit: s.v != 1).frame(height: 18).padding(.horizontal, 6) }
         }

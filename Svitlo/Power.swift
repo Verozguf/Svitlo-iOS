@@ -70,7 +70,8 @@ extension Store {
         let n = UNMutableNotificationContent()
         let at = Date(timeIntervalSince1970: since / 1000)
         n.title = on ? "Вдома дали світло" : "Вдома зникло світло"
-        n.body = "О \(K.tm(at))."
+        let when = powerWhen(at)   // фонове оновлення буває й зранку: «Вчора 22:10», а не просто «О 22:10»
+        if K.dayDiff(Date(), at) == 0 { n.body = "О \(when)." } else { n.body = "\(when.prefix(1).uppercased())\(when.dropFirst())." }
         // як було відносно графіка першого графіка (дім) — так само, як у web push із сервера
         if let q = S.profiles.first?.q {
             let k = K.key(at)
@@ -95,7 +96,7 @@ extension Store {
             if ud.double(forKey: "powerLostSeen") != seen {
                 ud.set(seen, forKey: "powerLostSeen")
                 await localNote("power-lost", "Датчик удома не на зв’язку",
-                                "Останній сигнал о \(K.tm(Date(timeIntervalSince1970: seen / 1000))). Перевірте, чи телефон на зарядці й має інтернет.")
+                                "Останній сигнал: \(powerWhen(Date(timeIntervalSince1970: seen / 1000))). Перевірте, чи телефон на зарядці й має інтернет.")
             }
         }
         if p.on == false, let bat = p.bat, bat <= 15, let at = p.batAt, now.timeIntervalSince1970 * 1000 - at < 40 * 60000,
@@ -304,6 +305,8 @@ struct PowerDay: Equatable {
     var offMin: Int
     var schedMin: Int?
     var events: [PowerEvent] = []
+    /// датчик мовчав увесь день: не можна казати ні «було», ні «не було»
+    var blind: Bool { unk.reduce(0) { $0 + $1[1] - $1[0] } >= 1440 }
 }
 
 /// одне відключення вдома: з якої по яку хвилину доби, чи ще триває, і як воно відносно графіка
@@ -319,10 +322,12 @@ enum PowerCalc {
     static func days(_ p: Power, now: Date, sched: (String) -> [[Int]]?) -> [PowerDay] {
         let log = (p.log ?? []).filter { $0.count == 2 }.sorted { $0[0] < $1[0] }
         let nowMs = now.timeIntervalSince1970 * 1000
+        // датчик не на зв'язку: що було після останнього сигналу, невідомо
+        let end = p.on == nil ? min(nowMs, p.seen ?? nowMs) : nowMs
         let from = log.first?[0] ?? p.since ?? p.seen ?? nowMs
         var spans: [(Double, Double)] = [], o: Double? = nil
         for x in log { if x[1] == 0 { o = x[0] } else if let a = o { spans.append((a, x[0])); o = nil } }
-        if let a = o { spans.append((a, nowMs)) }
+        if let a = o { spans.append((a, end)) }
         else if p.on == false, let s = p.since, !spans.contains(where: { $0.1 == nowMs }) { spans.append((s, nowMs)) }
 
         var out: [PowerDay] = []
@@ -333,13 +338,13 @@ enum PowerCalc {
             func toM(_ t: Double) -> Int { max(0, min(1440, Int(((t - a) / 60000).rounded()))) }
             var unk: [[Int]] = [], off: [[Int]] = [], m = 0
             if from > a { unk.append([0, toM(from)]) }
-            if nowMs < b { unk.append([toM(nowMs), 1440]) }
+            if end < b { unk.append([toM(end), 1440]) }
             for (x, y) in spans where y > a && x < b {
                 let s1 = toM(max(x, a)), s2 = toM(min(y, b))
                 if s2 > s1 { off.append([s1, s2]); m += s2 - s1 }
             }
             let sc = sched(k)
-            let lim = nowMs < b ? toM(nowMs) : 1440, st0 = from > a ? toM(from) : 0
+            let lim = end < b ? toM(end) : 1440, st0 = from > a ? toM(from) : 0
             var sm: Int? = nil
             if let sc = sc {
                 var n = 0
@@ -525,7 +530,7 @@ struct PowerDayRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(d.label).font(AppFont.manrope(16, .bold))
                 Spacer()
-                Text(d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було весь час")
+                Text(d.blind ? "немає даних" : d.offMin > 0 ? "без світла " + durM(d.offMin) : "світло було весь час")
                     .font(AppFont.manrope(13, .bold)).foregroundColor(d.offMin > 0 ? Theme.ink : Theme.mute).monospacedDigit()
             }
             .transition(.opacity)
@@ -552,6 +557,7 @@ struct PowerDayRow: View {
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
     }
     private var axLabel: String {
+        if d.blind { return d.label + ": немає даних" }
         if d.off.isEmpty { return d.label + ": світло було" }
         let parts: [String] = d.off.map { (o: [Int]) -> String in fm(o[0]) + "–" + fm(o[1]) }
         return d.label + ": без світла " + parts.joined(separator: ", ")
@@ -570,7 +576,11 @@ struct PowerView: View {
         let days = dayList(now)
         VStack(alignment: .leading, spacing: 0) {
             H2(t: "Світло вдома")
-            Mute(t: status(now)).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                BeatDot(color: dotColor, on: live).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                Mute(t: status(now)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 6)
             if days.isEmpty {
                 Mute(t: "Даних ще немає: датчик тільки підключили.").padding(.top, 14)
             } else {
@@ -582,6 +592,9 @@ struct PowerView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("powerView")
     }
+    /// датчик на зв'язку і стан відомий
+    private var live: Bool { store.power?.on != nil && store.power?.pending != true }
+    private var dotColor: Color { !live ? .gray : store.power?.on == true ? Color(hex: 0x2fb84f) : Color(hex: 0xe5484d) }
     private func dayList(_ now: Date) -> [PowerDay] {
         guard let p = store.power else { return [] }
         let q = store.cur.q, st = store

@@ -58,10 +58,12 @@ enum Live {
         let v = tr.v(now)
         let n = v == -1 ? nil : tr.next(now)
         var state = SvitloAttributes.ContentState(v: v, since: tr.prev(now), until: n?.t,
-                                                  nextV: n?.v ?? -1, nextText: Sched.nextText(n, now: now), winter: isWinter(now))
+                                                  nextV: n?.v ?? -1,
+                                                  nextText: v == -1 ? Sched.emptyText(store.S.data?.notAnnounced(now)) : Sched.nextText(n, now: now), winter: isWinter(now))
         // датчик удома — лише для першого графіка (дім)
         if p.id == store.S.profiles.first?.id, let pw = store.power, let on = pw.on, let since = pw.since {
             state.home = homeText(on: on, since: since, now: now)
+            state.homeOn = on
         }
         let name = store.pname(p)
         let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)|\(state.home ?? "")"
