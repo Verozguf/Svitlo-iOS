@@ -63,6 +63,7 @@ enum Live {
         // датчик удома — лише для першого графіка (дім)
         if p.id == store.S.profiles.first?.id, let pw = store.power, let on = pw.on, let since = pw.since {
             state.home = homeText(on: on, since: since, now: now)
+            state.homeOn = on
         }
         let name = store.pname(p)
         let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)|\(state.home ?? "")"

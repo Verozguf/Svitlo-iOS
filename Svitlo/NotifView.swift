@@ -100,6 +100,8 @@ struct NotifView: View {
               }
             }
 
+            Fold(t: "Світло на Apple Watch") { WatchCard() }
+
             PowerCard(canNotify: !off)
 
             H3(t: "Оформлення")
@@ -288,6 +290,25 @@ struct NotifHealth: View {
         let d = K.dayDiff(p.at, now)
         return "Найближче: " + (d == 0 ? "сьогодні" : d == 1 ? "завтра" : K.dm(p.at)) + " о " + K.tm(p.at) + ". " + p.title
             + (p.count > 1 ? ". Усього заплановано: \(p.count)." : ".")
+    }
+}
+
+/// Що є на Apple Watch і як це ввімкнути
+struct WatchCard: View {
+    private let steps = [
+        "1. Сповіщення приходять на годинник самі, коли iPhone заблоковано.",
+        "2. Відлік: увімкніть його вище, і він з'явиться у «Стосі» годинника (iOS 18 і watchOS 11 або новіші). Щоб відкрити «Стос», прокрутіть Digital Crown на циферблаті.",
+        "3. Кнопка (watchOS 26 або новіша): Пункт керування годинника → «Редагувати» → додайте «Світло для Apple Watch». Вона показує стан світла, а натискання оновлює графік.",
+    ]
+    var body: some View {
+        Card {
+            Mute(t: "Окрема програма на годиннику не потрібна: усе йде з iPhone.").padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(steps, id: \.self) { t in
+                    Text(t).font(AppFont.manrope(15, .bold)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 

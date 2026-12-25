@@ -671,4 +671,34 @@ final class LogicTests: XCTestCase {
         back.hours = "14:00–18:00"
         XCTAssertNil(Notifier.settle(back, waiting: ["chg-3.1-" + d1: "14:00–18:00"], chg: true))
     }
+
+    /// Apple Watch: лише найважливіше, без застарілого «0:00» і без повтору того, що й так видно
+    func testWatchText() {
+        let now = Date(), end = now.addingTimeInterval(3600)
+        func st(_ v: Int, _ until: Date?, home: String? = nil, on: Bool? = nil) -> SvitloAttributes.ContentState {
+            SvitloAttributes.ContentState(v: v, since: now, until: until, nextV: v == 1 ? 0 : 1, nextText: "далі", home: home, homeOn: on)
+        }
+        let a = WatchText(st(1, end), stale: false)
+        XCTAssertEqual([a.title, a.note], ["Світла немає", "далі"])
+        XCTAssertEqual(a.until, end)
+        // телефон не встиг оновити відлік: стан уже змінився за графіком
+        let b = WatchText(st(1, end), stale: true)
+        XCTAssertEqual([b.title, b.note], ["Світло є", "За графіком з " + K.tm(end)])
+        XCTAssertNil(b.until)
+        // датчик удома: пишемо лише тоді, коли він каже інше, ніж графік
+        XCTAssertEqual(WatchText(st(0, end, home: "Вдома світло є · з 10:36", on: true), stale: false).note, "далі")
+        XCTAssertEqual(WatchText(st(1, end, home: "Вдома світло є · з 10:36", on: true), stale: false).note, "Вдома світло є · з 10:36")
+        // день без графіка
+        let d = WatchText(st(-1, nil, home: "Вдома світло є · з 10:36", on: true), stale: false)
+        XCTAssertEqual([d.title, d.main, d.note], ["Графіка немає", "Вдома світло є", "з 10:36"])
+        XCTAssertEqual(WatchText(st(-1, nil), stale: false).note, "далі")
+    }
+
+    /// відлік, запущений попередньою версією, читається й після оновлення програми
+    func testOldLiveStateDecodes() throws {
+        let old = #"{"v":1,"since":0,"until":3600,"nextV":0,"nextText":"Увімкнуть о 16:00"}"#
+        let s = try JSONDecoder().decode(SvitloAttributes.ContentState.self, from: Data(old.utf8))
+        XCTAssertNil(s.homeOn)
+        XCTAssertEqual(s.nextText, "Увімкнуть о 16:00")
+    }
 }

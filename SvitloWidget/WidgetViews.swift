@@ -637,6 +637,58 @@ struct SnowLayer: View {
     }
 }
 
+// MARK: - Apple Watch (відлік у «Стосі» годинника, окрема програма не потрібна)
+
+/// Три рядки: стан і назва графіка, великий таймер, смужка часу й коли зміниться. Кольори темні, з теплим чи синім
+/// відтінком: яскраве жовте тло на зап'ясті сліпило б і садило батарею. З опущеною рукою (Always On) — чорне тло без снігу.
+/// Системні шрифти: власні шрифти програми на годиннику недоступні.
+struct WatchLiveView: View {
+    @Environment(\.isLuminanceReduced) var dim
+    let a: SvitloAttributes
+    let s: SvitloAttributes.ContentState
+    var stale = false
+
+    static func ground(_ v: Int) -> Color { Color(hex: v == 0 ? 0x2e2600 : v == 1 ? 0x062457 : 0x1b1e26) }
+
+    var body: some View {
+        let t = WatchText(s, stale: stale)
+        let tint: Color = t.v == 0 ? Theme.y : t.v == 1 ? Color(hex: 0x8dbbff) : Color(hex: 0xaab2c2)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Image(systemName: t.v == 0 ? "lightbulb.fill" : t.v == 1 ? "lightbulb.slash.fill" : "lightbulb")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(t.title).font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+                Spacer(minLength: 4)
+                Text(a.name).font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.55)).lineLimit(1)
+            }
+            .foregroundColor(tint)
+            if let u = t.until {
+                Text(timerInterval: Date()...max(u, Date()), countsDown: true)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundColor(dim ? tint : .white)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if u > s.since {
+                    ProgressView(timerInterval: s.since...u, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .progressViewStyle(.linear).tint(tint)
+                }
+            } else if let m = t.main {
+                Text(m).font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            Text(t.note).font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundColor(.white.opacity(0.75))
+                .lineLimit(t.until == nil && t.main == nil ? 3 : 1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background { if s.winter == true && !dim { SnowLayer(seed: 4).snowFade().opacity(0.45) } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Екран блокування
 
 struct CircleView: View {
