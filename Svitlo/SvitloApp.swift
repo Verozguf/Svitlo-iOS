@@ -16,7 +16,7 @@ struct SvitloApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if UserDefaults.standard.bool(forKey: "shotWidgets") { WidgetsPreview() } else { Root() }
+                if UserDefaults.standard.integer(forKey: "shotWidgets") > 0 { WidgetsPreview() } else { Root() }
             }
                 .environmentObject(store)
                 .onOpenURL { AppLinks.handleURL($0, store) }

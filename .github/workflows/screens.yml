@@ -38,6 +38,7 @@ jobs:
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 2; shot 5-demo-off; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view today -shotDemo 1 -shotScroll 1; shot 5-demo-list; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 1; shot 6-widgets; xcrun simctl terminate $UDID ua.svitlo.app
+          xcrun simctl launch $UDID ua.svitlo.app -shotWidgets 2; shot 7-watch; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view power -shotDemo 1 -demoPower 1; shot 8-home; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view power -shotDemo 1 -demoPower 1 -shotScroll 1; shot 8-home-list; xcrun simctl terminate $UDID ua.svitlo.app
           xcrun simctl launch $UDID ua.svitlo.app -svitloSeed "$SEED" -view notif -shotDemo 1 -demoPower 1 -demoUpdate 1; shot 9-settings; xcrun simctl terminate $UDID ua.svitlo.app

@@ -374,7 +374,7 @@ struct SingleView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     // без графіка датчик — єдине, що відомо напевно: пігулка більша
-                    if let h = s.home { HomePill(h: h, th: th, small: small, big: s.v == -1 && !small).padding(.top, s.v == -1 ? 8 : 4) }
+                    if let h = s.home { HomePill(h: h, th: th, small: small, big: s.v == -1 && !small, tight: !large && s.today != nil).padding(.top, s.v == -1 ? 8 : 4) }
                 }
                 // без графіка на сьогодні праворуч писати нічого: самотнє «Сьогодні» лише збивало з пантелику
                 if !small && !large && !s.none && s.today != nil {
@@ -742,13 +742,15 @@ struct RectView: View {
 struct HomePill: View {
     let h: String, th: Pal, small: Bool
     var big = false
+    var tight = false   // середній віджет: праворуч ще години, довгий напис не вміщався
     var body: some View {
+        let brief = small || (tight && h.count > 26)
         let dot: Color = h.hasPrefix("Вдома світло є") ? Color(red: 0.2, green: 0.78, blue: 0.35)
             : h.hasPrefix("Вдома світла немає") ? Color(red: 0.3, green: 0.55, blue: 1) : Color.gray
         HStack(spacing: small ? 5 : 7) {
             Circle().fill(dot).frame(width: small ? 7 : big ? 10 : 9, height: small ? 7 : big ? 10 : 9)
-            // на малому віджеті коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
-            Text(small ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
+            // де тісно — коротше, щоб час не обрізався: «Вдома є з вчора 19:23»
+            Text(brief ? h.replacingOccurrences(of: "Вдома світло є · з ", with: "Вдома є з ").replacingOccurrences(of: "Вдома світла немає · з ", with: "Вдома немає з ") : h)
                 .font(.system(size: small ? 11 : big ? 15 : 13, weight: small ? .semibold : .medium)).foregroundColor(th.ink)
                 .lineLimit(small ? 2 : 1).minimumScaleFactor(0.7)
         }
