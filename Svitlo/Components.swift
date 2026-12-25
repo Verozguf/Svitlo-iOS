@@ -79,6 +79,8 @@ struct Bar: View {
                             .frame(width: max(1, CGFloat(o[1] - o[0]) / 1440 * w), height: size.h)
                             .scaleEffect(x: grown ? 1 : 0.001, y: 1, anchor: .leading)
                             .offset(x: CGFloat(o[0]) / 1440 * w)
+                            .animation(reduce ? nil : EASE, value: o)   // інший день чи графік: відключення переїжджає на нове місце
+                            .transition(.opacity)
                     }
                     if size != .sm {
                         ForEach(1..<8, id: \.self) { i in
@@ -114,8 +116,10 @@ struct Bar: View {
             }
         }
         .frame(height: size.h)
-        .onChange(of: store.animTick) { _ in grow() }
-        .onChange(of: m == nil) { none in if !none && store.justArrived && !reduce { arrive() } }
+        .onChange(of: m == nil) { none in
+            if none || reduce { return }
+            if store.justArrived { arrive() } else { grow() }
+        }
         .onAppear { grow() }
         .accessibilityElement()
         .accessibilityLabel(label)

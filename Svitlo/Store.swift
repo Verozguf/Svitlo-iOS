@@ -306,7 +306,12 @@ final class Store: ObservableObject {
         }
     }
 
+    /// з якого боку в'їжджає нова вкладка
+    var tabDir: CGFloat = 0
+
     func show(_ v: String) {
+        let order = ["today", "profs", "power", "notif"]
+        if v != view { tabDir = (order.firstIndex(of: v) ?? 0) > (order.firstIndex(of: view) ?? 0) ? 24 : -24 }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) { view = v }
     }
 

@@ -40,6 +40,7 @@ struct Root: View {
     @State private var armed = true
     @State private var hinted = false
     private let PULL: CGFloat = 80
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     private func onPull(_ y: CGFloat) {
         if abs(pull - y) > 0.5 { pull = y }
@@ -69,6 +70,13 @@ struct Root: View {
         }
     }
 
+    /// нова вкладка в'їжджає з того боку, де її кнопка; стара швидко гасне
+    private var tabSwitch: AnyTransition {
+        let out = AnyTransition.opacity.animation(.easeOut(duration: 0.12))
+        guard !reduce else { return .opacity.animation(.easeOut(duration: 0.2)) }
+        return .asymmetric(insertion: .offset(x: store.tabDir).combined(with: .opacity).animation(EASE), removal: out)
+    }
+
     /// для перевірки в симуляторі (-shotPull 1): запустити оновлення без пальця
     private func debugPull() {
         guard UserDefaults.standard.integer(forKey: "shotPull") == 1 else { return }
@@ -84,20 +92,23 @@ struct Root: View {
                         VStack(spacing: 0) {
                             Hero(safeTop: safeTop, width: g.size.width).id("top")
                                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // великі цифри й так великі
-                            Group {
-                                switch store.view {
-                                case "profs": ProfilesView()
-                                case "notif": NotifView()
-                                case "power":
-                                    if store.power != nil { PowerView() } else { TodayView() }
-                                default: TodayView()
+                            // стара й нова вкладки під час переходу — одна над одною, а не одна під одною
+                            ZStack(alignment: .top) {
+                                Group {
+                                    switch store.view {
+                                    case "profs": ProfilesView()
+                                    case "notif": NotifView()
+                                    case "power":
+                                        if store.power != nil { PowerView() } else { TodayView() }
+                                    default: TodayView()
+                                    }
                                 }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 22)
+                                .padding(.bottom, 100 + safeBottom)
+                                .id(store.view)
+                                .transition(tabSwitch)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 22)
-                            .padding(.bottom, 100 + safeBottom)
-                            .id(store.view)
-                            .transition(.opacity)
                             .background(Color.clear.frame(height: 1).id("content"), alignment: .top)
                             .background(Color.clear.frame(height: 1).id("end"), alignment: .bottom)
                         }

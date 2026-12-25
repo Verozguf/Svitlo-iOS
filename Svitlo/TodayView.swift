@@ -198,11 +198,11 @@ struct SumTile: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 if h > 0 || m == 0 {
-                    Text("\(h)").font(AppFont.unbounded(30, .medium))
+                    Text("\(h)").font(AppFont.unbounded(30, .medium)).contentTransition(.numericText())
                     Text("год").font(AppFont.unbounded(16.5, .medium)).padding(.leading, 1.5).padding(.trailing, 4)
                 }
                 if m > 0 {
-                    Text("\(m)").font(AppFont.unbounded(30, .medium))
+                    Text("\(m)").font(AppFont.unbounded(30, .medium)).contentTransition(.numericText())
                     Text("хв").font(AppFont.unbounded(16.5, .medium)).padding(.leading, 1.5)
                 }
             }
