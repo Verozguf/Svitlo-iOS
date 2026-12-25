@@ -612,7 +612,8 @@ struct WTicks: View {
 extension View {
     /// сніг блідне ліворуч, де написи, щоб сніжинки не зливалися з літерами
     func snowFade() -> some View {
-        mask(LinearGradient(colors: [.black.opacity(0.3), .black], startPoint: .leading, endPoint: .trailing))
+        mask(LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0), .init(color: .black.opacity(0.28), location: 0.6),
+                                    .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing))
     }
 }
 
