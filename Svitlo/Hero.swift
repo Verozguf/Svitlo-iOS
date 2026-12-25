@@ -55,9 +55,13 @@ struct Hero: View {
                         .padding(.top, 4)
                         .modifier(FlipRise(tick: flip))
                         .accessibilityAddTraits(.isHeader)
-                    CountdownLive(to: n?.t, width: width, on: !store.heroHidden)
-                        .id(store.clock)
-                        .padding(.top, 12)
+                    if v == -1 {
+                        WaitDots(width: width, idle: store.heroHidden).padding(.top, 12)
+                    } else {
+                        CountdownLive(to: n?.t, width: width, on: !store.heroHidden)
+                            .id(store.clock)
+                            .padding(.top, 12)
+                    }
                     Text(nxText(v, n, now))
                         .font(AppFont.manrope(17, .bold))
                         .padding(.top, 8)
@@ -89,7 +93,7 @@ struct Hero: View {
                 }
                 .font(AppFont.manrope(14, .bold))
                 .padding(.bottom, 6)
-                Bar(m: map[K.key(now)], size: .hero, showNow: true, ring: ink)
+                Bar(m: map[K.key(now)], size: .hero, showNow: true, ring: ink, drift: !store.heroHidden)
                 Ticks()
             }
             .padding(.top, 20)
@@ -331,6 +335,76 @@ struct Countdown: View {
     }
 }
 
+// MARK: - Графіка немає: програма «чекає»
+
+/// Рух без кінця, який справді зупиняється: `on` стає false — анімацію прибрано, а не лише сховано.
+/// Починаємо на наступному кроці, коли розміри вже відомі, інакше разом із рухом «поїхало» б і місце на екрані.
+struct Loop: ViewModifier {
+    let on: Bool
+    let anim: Animation
+    @Binding var go: Bool
+    func body(content: Content) -> some View {
+        content
+            .onAppear { set(on) }
+            .onChange(of: on) { set($0) }
+    }
+    private func set(_ a: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { go = false }
+        if a { DispatchQueue.main.async { withAnimation(anim) { go = true } } }
+    }
+}
+
+/// три крапки замість відліку: підстрибують одна за одною
+struct WaitDots: View {
+    let width: CGFloat
+    var idle = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var calm = isCalm()
+
+    var body: some View {
+        let h = min(68, max(42, width * 0.125))   // як у відліку: блок не змінює висоти
+        // рух короткий і повільний: 30 кадрів досить
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce || calm || idle)) { ctx in
+            HStack(spacing: h * 0.2) {
+                ForEach(0..<3, id: \.self) { i in
+                    let k: Double = (reduce || calm) ? 0 : WaitDots.wave(ctx.date.timeIntervalSinceReferenceDate - Double(i) * 0.2)
+                    Circle().frame(width: h * 0.22, height: h * 0.22)
+                        .opacity(0.35 + 0.65 * k)
+                        .offset(y: -h * 0.14 * CGFloat(k))
+                }
+            }
+        }
+        .frame(height: h * 1.2, alignment: .center)
+        .modifier(CalmWatch(calm: $calm))
+        .accessibilityHidden(true)
+    }
+    /// 0 → 1 → 0 за перші 0,9 с, далі пауза до 1,5 с
+    static func wave(_ t: Double) -> Double {
+        var x = t.truncatingRemainder(dividingBy: 1.5)
+        if x < 0 { x += 1.5 }
+        return x < 0.9 ? (1 - cos(x / 0.9 * 2 * .pi)) / 2 : 0
+    }
+}
+
+/// промінь із хвостом, що йде по кільцю
+struct SeekRing: View {
+    let line: CGFloat
+    let on: Bool
+    let ink: Color
+    @State private var go = false
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.28)
+            .stroke(AngularGradient(gradient: Gradient(colors: [ink.opacity(0), ink]), center: .center,
+                                    startAngle: .degrees(0), endAngle: .degrees(0.28 * 360)),
+                    style: StrokeStyle(lineWidth: line, lineCap: .butt))
+            .rotationEffect(.degrees(go ? 169 : -191))   // починає й закінчує вгорі
+            .modifier(Loop(on: on, anim: .linear(duration: 4).repeatForever(autoreverses: false), go: $go))
+    }
+}
+
 // MARK: - Лампочка в кільці
 
 struct SVGShape: Shape {
@@ -351,12 +425,16 @@ struct Orb: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var pulse = false
     @State private var pop = false
+    @State private var sway = false
+    @State private var calm = isCalm()
 
     private let B = CGRect(x: -34, y: -18, width: 188, height: 196)
     private let glass = "M60 22c-25 0-42 19-42 42 0 16 8 26 16 35 5 6 8 11 8 18v6h36v-6c0-7 3-12 8-18 8-9 16-19 16-35 0-23-17-42-42-42z"
 
     /// лампочка «дихає», лише коли світло є і її видно
     private var alive: Bool { v == 0 && !idle && !reduce }
+    /// графіка немає: по кільцю йде промінь, лампочка похитується
+    private var waits: Bool { v == -1 && !idle && !reduce && !calm }
     private func beat(_ a: Bool) {
         if a { withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { pulse = true } }
         else { withAnimation(.easeOut(duration: 0.3)) { pulse = false } }
@@ -375,6 +453,9 @@ struct Orb: View {
                     .rotationEffect(.degrees(-90))
                     .padding(6 * w / 160)
                     .animation(.easeInOut(duration: 0.6), value: frac)
+                if v == -1 {
+                    SeekRing(line: 7 * w / 160, on: waits, ink: Theme.heroInk(v)).padding(6 * w / 160)
+                }
                 // лампочка
                 ZStack {
                     if v == 0 {
@@ -397,6 +478,8 @@ struct Orb: View {
                 .animation(.easeInOut(duration: 0.5), value: v)
                 .scaleEffect(pop ? 0.7 : 1)
                 .rotationEffect(.degrees(pop ? -8 : 0))
+                .rotationEffect(.degrees(waits ? (sway ? 5 : -5) : 0), anchor: UnitPoint(x: 0.5, y: 0.88))
+                .modifier(Loop(on: waits, anim: .easeInOut(duration: 1.8).repeatForever(autoreverses: true), go: $sway))
             }
             .frame(width: w, height: w)
             .background {
@@ -405,7 +488,7 @@ struct Orb: View {
                     .fill(RadialGradient(colors: [.white.opacity(0.75), .white.opacity(0)], center: .center, startRadius: 0, endRadius: w * 0.8))
                     .frame(width: w * 1.6, height: w * 1.6)
                     .scaleEffect(v == 0 && pulse ? 0.9 : 1)
-                    .opacity(v == 0 ? (pulse ? 0.5 : 1) : 0)
+                    .opacity(v == 0 ? (pulse ? 0.5 : 1) : waits ? (sway ? 0.3 : 0.05) : 0)
                     .animation(.easeInOut(duration: 0.6), value: v)
                     .allowsHitTesting(false)
             }
@@ -413,6 +496,7 @@ struct Orb: View {
         .aspectRatio(1, contentMode: .fit)
         .onAppear { beat(alive) }
         .onChange(of: alive) { a in beat(a) }
+        .modifier(CalmWatch(calm: $calm))
         .onChange(of: flip) { _ in
             pop = true
             withAnimation(.spring(response: 0.5, dampingFraction: 0.45)) { pop = false }

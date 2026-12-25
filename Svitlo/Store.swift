@@ -420,12 +420,18 @@ final class Store: ObservableObject {
         return L.joined(separator: "\n")
     }
 
-    /// для знімків екрана в CI: -shotDemo 1 (світло є) або 2 (світла немає) — тестовий графік замість справжнього
+    /// для знімків екрана в CI: -shotDemo 1 (світло є), 2 (світла немає) або 3 (графіка на сьогодні немає) — тестовий графік замість справжнього
     static func demoDoc() -> Doc? {
         let mode = UserDefaults.standard.integer(forKey: "shotDemo")
         guard mode > 0 else { return nil }
         let now = Date(), m = K.minute(now) / 30 * 30
         let t = K.key(now), tm = K.key(K.addDays(now, 1))
+        if mode == 3 {
+            let at = ISO8601DateFormatter().string(from: now)
+            let none = "\"sourceStatus\":\"not_published\",\"queues\":{}"
+            let empty = "{\"today\":{\"date\":\"\(t)\",\(none)},\"tomorrow\":{\"date\":\"\(tm)\",\(none)},\"okAt\":\"\(at)\",\"updatedAt\":\"\(at)\",\"via\":\"hoe\"}"
+            return try? JSONDecoder().decode(Doc.self, from: Data(empty.utf8))
+        }
         func q(_ a: Int, _ b: Int) -> String { "{\"from\":\"\(fm(max(0, a)))\",\"to\":\"\(fm(min(1440, b)))\"}" }
         let o31 = mode == 1 ? q(m + 60, m + 240) + "," + q(1320, 1440) : q(m - 60, m + 120) + "," + q(1320, 1440)
         let o42 = q(480, 720) + "," + q(m - 30, m + 90)

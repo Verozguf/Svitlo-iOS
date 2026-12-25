@@ -415,6 +415,10 @@ final class LogicTests: XCTestCase {
         let t = Date(timeIntervalSince1970: 1_800_000_059.7)
         XCTAssertEqual(Array(Beat(60).entries(from: t, mode: .normal).prefix(2)).map(\.timeIntervalSince1970), [1_800_000_000, 1_800_000_060])
         XCTAssertEqual(Array(Beat(1, on: false).entries(from: t, mode: .normal)).count, 1, "за екраном відлік стоїть")
+        XCTAssertEqual(WaitDots.wave(0), 0, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(0.45), 1, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(1.2), 0, accuracy: 0.001)
+        XCTAssertEqual(WaitDots.wave(-0.2), 0, accuracy: 0.001)   // друга крапка на самому початку
         XCTAssertEqual(CountdownLive.text(Date(timeIntervalSince1970: 3725), Date(timeIntervalSince1970: 0)), "1:02:05")
     }
 

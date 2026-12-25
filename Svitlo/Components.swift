@@ -54,6 +54,7 @@ struct Bar: View {
     var size: BarSize = .normal
     var showNow = false
     var ring: Color? = nil
+    var drift: Bool? = nil      // верхній блок: смуга без графіка повільно рухається
     @State private var grown = true
     @State private var shimmer = false
 
@@ -82,7 +83,7 @@ struct Bar: View {
                         }
                     }
                 } else {
-                    Stripes()
+                    if let drift { DriftStripes(on: drift).frame(width: w + 16, height: size.h).offset(x: -16) } else { Stripes() }
                     if store.S.data == nil && store.loadErr == nil {
                         LinearGradient(colors: [.gray.opacity(0.12), .gray.opacity(0.25), .gray.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
                             .offset(x: shimmer ? w : -w)
@@ -157,6 +158,20 @@ struct Stripes: View {
                 x += 16
             }
         }
+    }
+}
+
+/// смуги, що повільно їдуть праворуч: крок візерунка — 16
+struct DriftStripes: View {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var calm = isCalm()
+    @State private var go = false
+    var body: some View {
+        Stripes()
+            .offset(x: go ? 16 : 0)
+            .modifier(Loop(on: on && !reduce && !calm, anim: .linear(duration: 2.4).repeatForever(autoreverses: false), go: $go))
+            .modifier(CalmWatch(calm: $calm))
     }
 }
 
