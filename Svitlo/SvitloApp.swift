@@ -181,6 +181,9 @@ struct Root: View {
                 guard UIApplication.shared.applicationState == .active else { continue }
                 if store.dayRolled() { await store.loadHist(force: true) }
                 if store.sinceLoad > 120_000 { await store.load() }
+                else if store.power != nil, abs(Date().timeIntervalSince1970 * 1000 - store.powerAt) >= 60_000 {
+                    _ = await store.loadPower(background: false)   // датчик удома — щохвилини, як на сайті
+                }
                 Live.sync(store)
             }
         }

@@ -55,6 +55,7 @@ final class Store: ObservableObject {
     private(set) var locked = false
     /// коли востаннє пробували оновити (вдало чи ні) — щоб без мережі не смикати сервер кожні 15 с
     var triedAt: Double = 0
+    var powerAt: Double = 0   // коли востаннє питали про датчик удома
     /// мс від останньої спроби або успіху
     /// від'ємне — годинник телефона перевели назад: вважаємо, що пора оновитися, інакше графік застиг би
     var sinceLoad: Double {
@@ -243,6 +244,8 @@ final class Store: ObservableObject {
             S.data = j
             loadErr = nil
             S.fetchedAt = Date().timeIntervalSince1970 * 1000
+            AppBox.writeDoc(j, at: S.fetchedAt / 1000)
+            if before != after { WidgetCenter.shared.reloadAllTimelines() }   // графік інший — віджети показують його одразу
             if had && background { Notifier.shared.notifyChanges(before: oldDoc, after: j, store: self) }
             if had && !background {
                 var changed: [String] = []

@@ -786,6 +786,23 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(AppBox.read(dir)?.code, "", "вийшли з датчика — коду немає і тут")
     }
 
+    /// Віджет бере графік програми, лише коли він новіший за його власний
+    func testAppBoxDoc() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("box-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let json = #"{"today":{"date":"2026-12-26","queues":{"3.1":{"outages":[{"from":"15:30","to":"19:00"}]}}}}"#
+        let doc = try JSONDecoder().decode(Doc.self, from: Data(json.utf8))
+        XCTAssertNil(AppBox.readDoc(after: 0, now: 1000, dir))
+        XCTAssertFalse(AppBox.writeDoc(doc, at: 1000, nil))
+        XCTAssertTrue(AppBox.writeDoc(doc, at: 1000, dir))
+        let b = try XCTUnwrap(AppBox.readDoc(after: 900, now: 1010, dir))
+        XCTAssertEqual(b.at, 1000)
+        XCTAssertEqual(b.doc.today?.queues?["3.1"]?.outages?.first?.from, "15:30")
+        XCTAssertNil(AppBox.readDoc(after: 1000, now: 1010, dir), "у віджета такий самий або новіший")
+        XCTAssertNil(AppBox.readDoc(after: 0, now: 800, dir), "годинник переводили: графік «з майбутнього» не беремо")
+    }
+
     /// AltStore дописує до назви групи код команди
     func testGroupName() {
         let p: [String: Any] = ["Entitlements": ["com.apple.security.application-groups": ["group.com.rileytestut.AltStore.ABC", "group.ua.svitlo.app.ABC"]]]

@@ -53,6 +53,24 @@ enum AppBox {
         return put(d, file(dir))
     }
 
+    // MARK: графік для віджетів
+
+    private struct DocFile: Codable { var at: Double; var doc: Doc }
+    private static func docFile(_ dir: URL) -> URL { dir.appendingPathComponent("doc.json") }
+
+    /// Графік, який щойно взяла програма: віджети показують його одразу, навіть без інтернету. at — секунди 1970
+    @discardableResult
+    static func writeDoc(_ doc: Doc, at: Double, _ dir: URL? = folder) -> Bool {
+        guard let dir, let d = try? JSONEncoder().encode(DocFile(at: at, doc: doc)) else { return false }
+        return put(d, docFile(dir))
+    }
+    /// Графік програми, якщо він новіший за after (і не «з майбутнього», коли переводили годинник)
+    static func readDoc(after: Double, now: Double = Date().timeIntervalSince1970, _ dir: URL? = folder) -> (doc: Doc, at: Double)? {
+        guard let dir, let d = try? Data(contentsOf: docFile(dir)), let f = try? JSONDecoder().decode(DocFile.self, from: d),
+              f.at > after, f.at <= now + 60 else { return nil }
+        return (f.doc, f.at)
+    }
+
     /// Запис зашифрованого файла, який не потрапляє в резервні копії
     static func put(_ d: Data, _ to: URL) -> Bool {
         var u = to

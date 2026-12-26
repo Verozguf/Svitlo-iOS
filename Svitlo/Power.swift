@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import UserNotifications
 import UniformTypeIdentifiers
 
@@ -91,6 +92,7 @@ extension Store {
         if UserDefaults.standard.string(forKey: "demoPower") == "1" { power = Power.demo(Date()); return true }
         let key = Secret.powerKey
         guard !key.isEmpty else { power = nil; return false }
+        powerAt = Date().timeIntervalSince1970 * 1000
         guard let d = await Net.power(key), let p = try? JSONDecoder().decode(Power.self, from: d) else {
             if power?.till != nil { withAnimation(.easeOut(duration: 0.3)) { power?.silent = true } }   // збережене лишається, але чесно кажемо, що не перевірено
             return nil
@@ -99,6 +101,12 @@ extension Store {
         guard Secret.powerKey == key else { return nil }
         // «Перевіряю датчик…» плавно стає справжнім станом, смуги доростають, вкладка не вискакує
         withAnimation(.easeOut(duration: 0.3)) { power = p.configured ? p : nil }
+        // світло вдома зникло чи з'явилося (зокрема, поки програма була закрита) — віджети показують це одразу
+        let mark = p.on.map { "\($0) \(p.since ?? 0)" } ?? "?"
+        if UserDefaults.standard.string(forKey: "powerMark") != mark {
+            UserDefaults.standard.set(mark, forKey: "powerMark")
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         if p.configured { PowerBox.write(p, at: Date().timeIntervalSince1970 * 1000) } else { PowerBox.clear() }
         if !p.configured { if view == "power" { show("today") }; return false }
         await watchPower(p)
@@ -658,7 +666,7 @@ struct PowerView: View {
     private func totals(_ days: [PowerDay]) -> some View {
         let t = days.reduce(0) { $0 + $1.offMin }, s = days.reduce(0) { $0 + ($1.schedMin ?? 0) }
         return HStack(spacing: 10) {
-            tile(t > 0 ? durM(t) : "0 хв", days.count == 1 ? "вдома без світла сьогодні" : "вдома без світла за \(days.count) дн.")
+            tile(t > 0 ? durM(t) : "0 хв", days.count == 1 ? "вдома без світла сьогодні" : "вдома без світла за\u{00a0}\(days.count)\u{00a0}дн.")
             tile(durM(s), "мало бути за графіком")
         }
         .fixedSize(horizontal: false, vertical: true)

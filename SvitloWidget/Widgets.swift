@@ -67,6 +67,11 @@ private let cacheKey = "widget.doc"
 func loadDoc() async -> (Doc?, Bool) {
     let ud = UserDefaults.standard
     let cached: () -> Doc? = { ud.data(forKey: cacheKey).flatMap { try? JSONDecoder().decode(Doc.self, from: $0) } }
+    // програма могла взяти графік пізніше за віджет: тоді беремо його, без зайвого запиту
+    if let b = AppBox.readDoc(after: ud.double(forKey: "widget.at")), let data = try? JSONEncoder().encode(b.doc) {
+        ud.set(data, forKey: cacheKey)
+        ud.set(b.at, forKey: "widget.at")
+    }
     if let at = widgetGot() {
         let age = Date().timeIntervalSince(at)
         if age >= 0 && age < 120, let d = cached() { return (d, false) }

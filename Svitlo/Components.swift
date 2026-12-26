@@ -339,6 +339,7 @@ struct SwRow: View {
                     Text(title).font(AppFont.manrope(16, .medium))
                     if let sub { Text(sub).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute) }
                 }
+                .padding(.vertical, 8)   // пояснення на два рядки не торкається лінії між рядками
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Toggle2(on: $on, disabled: disabled)
             }
@@ -521,20 +522,22 @@ struct NavBar: View {
 // Сніжна шапка над смугою й плитками взимку (як .winter ::before на сайті)
 struct SnowCap: ViewModifier {
     var inset: CGFloat = 6
-    static let d = "M0 13V8c4-6 10-7 15-3 5-6 13-6 18 0 4-5 11-6 16-1 6-7 15-6 20 0 5-5 12-5 16 0 5-6 14-7 19-1 4-4 11-5 16 1V13z"
+    static let d = "M0 10C0 7 1 5 3 4 7 1 11 1 15 5 20 0 28 0 33 5 37 0 44 0 49 4 55-2 64-1 69 5 74 0 81 0 85 5 90-1 99-1 104 4 108 1 114 1 117 4 119 5 120 7 120 10 120 14 116 15 112 13 107 11 103 12 99 14 94 16 89 14 85 12 80 11 76 13 72 14 66 16 60 15 56 13 51 11 47 12 43 14 38 16 32 15 28 13 23 11 19 12 15 13 10 15 1 15 0 10Z"
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             if isWinter() {
                 GeometryReader { g in
                     let w = max(0, g.size.width - inset * 2)
                     SVGPath.path(SnowCap.d)
-                        .applying(CGAffineTransform(scaleX: w / 120, y: 1))
+                        .applying(CGAffineTransform(scaleX: w / 120, y: 15 / 16))
                         .fill(Color.white)
+                        // тонкий обідок: у світлій темі сніг інакше зливається з тлом, і смуга здається обрізаною
+                        .shadow(color: Color(hex: 0x32558c).opacity(0.6), radius: 0.7)
                         .shadow(color: .black.opacity(0.18), radius: 0.5, y: 1)
-                        .frame(width: w, height: 13)
+                        .frame(width: w, height: 15)
                         .offset(x: inset, y: -7)
                 }
-                .frame(height: 13)
+                .frame(height: 15)
                 .allowsHitTesting(false)
             }
         }
