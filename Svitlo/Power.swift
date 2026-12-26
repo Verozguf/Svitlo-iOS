@@ -21,6 +21,16 @@ struct Power: Codable, Equatable {
     var bat: Double? = nil       // заряд телефона-датчика, %
     var batAt: Double? = nil
     var match: PMatch? = nil     // збіг відключень удома з чергами за тиждень
+    var till: Double? = nil      // дані збережено минулого разу й ще не перевірено: відомі лише до цього часу, мс
+    var silent: Bool? = nil      // перевіряли, а сервер не відповів
+
+    /// Збережена відповідь після нового запуску: журнал правдивий, а чи є світло зараз — ще невідомо
+    func saved(at: Double) -> Power {
+        var p = self
+        p.till = on == nil ? (seen ?? at) : at
+        p.on = nil; p.pending = nil; p.err = nil; p.silent = nil
+        return p
+    }
 
     static func demo(_ now: Date) -> Power {
         let t = now.timeIntervalSince1970 * 1000, h = 3600000.0
@@ -47,7 +57,33 @@ func powerWhen(_ d: Date, now: Date = Date()) -> String {
     return (days == 0 ? "" : days == 1 ? "вчора " : "\(p.day ?? 0) \(K.MN[(p.month ?? 1) - 1]) ") + K.tm(d)
 }
 
+/// Остання відповідь датчика на цьому iPhone: вкладка «Вдома» є одразу після запуску, а не після відповіді сервера.
+/// Файл зашифрований до першого розблокування й не потрапляє в резервні копії (там видно, коли вдома не було світла).
+enum PowerBox {
+    private struct Box: Codable { var at: Double; var p: Power }
+    static var home: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    private static func file(_ dir: URL) -> URL { dir.appendingPathComponent("power.json") }
+
+    static func read(_ dir: URL = home) -> Power? {
+        guard let d = try? Data(contentsOf: file(dir)), let b = try? JSONDecoder().decode(Box.self, from: d), b.p.configured else { return nil }
+        return b.p.saved(at: b.at)
+    }
+    static func write(_ p: Power, at: Double, _ dir: URL = home) {
+        guard let d = try? JSONEncoder().encode(Box(at: at, p: p)) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = AppBox.put(d, file(dir))
+    }
+    static func clear(_ dir: URL = home) { try? FileManager.default.removeItem(at: file(dir)) }
+}
+
 extension Store {
+    /// Під час запуску: код є і датчик уже відповідав — показуємо вкладку «Вдома» зі збереженим, далі loadPower перевірить код
+    func restorePower() {
+        guard power == nil, UserDefaults.standard.string(forKey: "demoPower") == nil,
+              let p = PowerBox.read(), !Secret.powerKey.isEmpty else { return }
+        power = p
+    }
+
     /// true — код підійшов, false — не підійшов, nil — сервер не відповів (код не чіпаємо)
     @discardableResult
     func loadPower(background: Bool) async -> Bool? {
@@ -55,10 +91,14 @@ extension Store {
         if UserDefaults.standard.string(forKey: "demoPower") == "1" { power = Power.demo(Date()); return true }
         let key = Secret.powerKey
         guard !key.isEmpty else { power = nil; return false }
-        guard let d = await Net.power(key), let p = try? JSONDecoder().decode(Power.self, from: d) else { return nil }
+        guard let d = await Net.power(key), let p = try? JSONDecoder().decode(Power.self, from: d) else {
+            if power?.till != nil { power?.silent = true }   // збережене лишається, але чесно кажемо, що не перевірено
+            return nil
+        }
         // поки чекали відповіді, з датчика вийшли або ввели інший код — стара відповідь уже не потрібна
         guard Secret.powerKey == key else { return nil }
         power = p.configured ? p : nil
+        if p.configured { PowerBox.write(p, at: Date().timeIntervalSince1970 * 1000) } else { PowerBox.clear() }
         if !p.configured { if view == "power" { show("today") }; return false }
         await watchPower(p)
         guard let on = p.on, p.pending != true, let since = p.since else { return true }
@@ -153,6 +193,7 @@ struct PowerPill: View {
     }
 
     private func text(_ p: Power) -> (String, Color) {
+        if p.till != nil { return (p.silent == true ? "Вдома: сервер не відповідає" : "Вдома: перевіряю датчик…", .gray) }
         guard let on = p.on else { return ("Вдома: датчик не на зв’язку" + (p.err.map { " · " + $0 } ?? ""), .gray) }
         if p.pending == true { return ("Вдома: датчик зник, перевіряю…", .gray) }
         var t = on ? "Вдома світло є" : "Вдома світла немає"
@@ -240,7 +281,7 @@ struct PowerCard: View {
                 .buttonStyle(.plain).padding(.top, 10).accessibilityIdentifier("copyPowerKey") }
                 Button {
                     Secret.powerKey = ""; saved = false
-                    show = false; store.S.notif.pw = false; store.save(); store.power = nil   // save прибирає код і з віджетів
+                    show = false; store.S.notif.pw = false; store.save(); store.power = nil; PowerBox.clear()   // save прибирає код і з віджетів
                     Live.sync(store)   // стан дому зникає і з екрана блокування одразу
                     if store.view == "power" { store.show("today") }
                 } label: {
@@ -324,7 +365,8 @@ enum PowerCalc {
         let log = (p.log ?? []).filter { $0.count == 2 }.sorted { $0[0] < $1[0] }
         let nowMs = now.timeIntervalSince1970 * 1000
         // датчик не на зв'язку: що було після останнього сигналу, невідомо
-        let end = p.on == nil ? min(nowMs, p.seen ?? nowMs) : nowMs
+        // так само після запуску: збережене правдиве лише до часу, коли його отримали
+        let end = p.till.map { min(nowMs, $0) } ?? (p.on == nil ? min(nowMs, p.seen ?? nowMs) : nowMs)
         let from = log.first?[0] ?? p.since ?? p.seen ?? nowMs
         var spans: [(Double, Double)] = [], o: Double? = nil
         for x in log { if x[1] == 0 { o = x[0] } else if let a = o { spans.append((a, x[0])); o = nil } }
@@ -603,6 +645,9 @@ struct PowerView: View {
     }
     private func status(_ now: Date) -> String {
         guard let p = store.power else { return "" }
+        if let t = p.till {
+            return p.silent == true ? "Сервер не відповідає. Показано дані станом на \(powerWhen(Date(timeIntervalSince1970: t / 1000), now: now))." : "Перевіряю датчик…"
+        }
         guard let on = p.on else { return "Датчик не на зв’язку" + (p.err.map { ": " + $0 } ?? "") + "." }
         let s = p.since.map { " з " + powerWhen(Date(timeIntervalSince1970: $0 / 1000), now: now) } ?? ""
         var t = (on ? "Зараз світло є" : "Зараз світла немає") + s + ". Порівняння з графіком «\(store.pname(store.cur))» (черга \(store.cur.q))."

@@ -50,7 +50,12 @@ enum AppBox {
     @discardableResult
     static func write(_ c: WidgetCfg, _ dir: URL? = folder) -> Bool {
         guard let dir, let d = try? JSONEncoder().encode(c) else { return false }
-        var u = file(dir)
+        return put(d, file(dir))
+    }
+
+    /// Запис зашифрованого файла, який не потрапляє в резервні копії
+    static func put(_ d: Data, _ to: URL) -> Bool {
+        var u = to
         do { try d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } catch { return false }
         var v = URLResourceValues()
         v.isExcludedFromBackup = true

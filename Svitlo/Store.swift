@@ -95,6 +95,7 @@ final class Store: ObservableObject {
         if !su { ob = "first" }
         // для знімків екрана в CI: simctl launch … -view log
         if let v = UserDefaults.standard.string(forKey: "view"), ["today", "profs", "notif", "power"].contains(v) { view = v }
+        if !locked { restorePower() }
         if locked {
             unlockObs = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                                object: nil, queue: .main) { [weak self] _ in
@@ -113,6 +114,7 @@ final class Store: ObservableObject {
         guard !r.profiles.isEmpty else { return }
         if !r.profiles.contains(where: { $0.id == r.active }) { r.active = r.profiles.first?.id }
         S = r; setup = true; ob = nil
+        restorePower()
         Notifier.shared.reschedule(self)
         Live.sync(self)
     }

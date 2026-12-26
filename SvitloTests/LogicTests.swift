@@ -684,6 +684,28 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(days[1].blind)
     }
 
+    /// після запуску вкладка «Вдома» показує збережене, але не видає його за теперішній стан
+    func testSavedPower() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pw-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertNil(PowerBox.read(dir))
+        let ms = { (d: Date) in d.timeIntervalSince1970 * 1000 }
+        let p = Power(configured: true, on: false, since: ms(K.at(d1, 300)), seen: ms(K.at(d1, 590)), log: [[ms(K.at(d1, 0)), 1], [ms(K.at(d1, 300)), 0]])
+        PowerBox.write(p, at: ms(K.at(d1, 600)), dir)
+        let s = try XCTUnwrap(PowerBox.read(dir))
+        XCTAssertNil(s.on, "чи є світло зараз, ще невідомо")
+        XCTAssertEqual(s.till, ms(K.at(d1, 600)))
+        XCTAssertEqual(s.log, p.log)
+        let days = PowerCalc.days(s, now: K.at(d1, 720)) { _ in nil }
+        XCTAssertEqual(days[0].off, [[300, 600]])
+        XCTAssertEqual(days[0].unk, [[600, 1440]], "після останньої перевірки — невідомо")
+        // датчик мовчав уже тоді: відоме лише до його останнього сигналу
+        var q = p; q.on = nil
+        XCTAssertEqual(q.saved(at: ms(K.at(d1, 700))).till, p.seen)
+        PowerBox.clear(dir)
+        XCTAssertNil(PowerBox.read(dir), "вийшли з датчика — нічого не лишилося")
+    }
+
     /// день без графіка: віджет і Live Activity пояснюють, чому порожньо
     func testEmptyDayText() {
         XCTAssertEqual(Sched.emptyText(nil), "Графік на сьогодні ще не опубліковано")
