@@ -92,12 +92,13 @@ extension Store {
         let key = Secret.powerKey
         guard !key.isEmpty else { power = nil; return false }
         guard let d = await Net.power(key), let p = try? JSONDecoder().decode(Power.self, from: d) else {
-            if power?.till != nil { power?.silent = true }   // збережене лишається, але чесно кажемо, що не перевірено
+            if power?.till != nil { withAnimation(.easeOut(duration: 0.3)) { power?.silent = true } }   // збережене лишається, але чесно кажемо, що не перевірено
             return nil
         }
         // поки чекали відповіді, з датчика вийшли або ввели інший код — стара відповідь уже не потрібна
         guard Secret.powerKey == key else { return nil }
-        power = p.configured ? p : nil
+        // «Перевіряю датчик…» плавно стає справжнім станом, смуги доростають, вкладка не вискакує
+        withAnimation(.easeOut(duration: 0.3)) { power = p.configured ? p : nil }
         if p.configured { PowerBox.write(p, at: Date().timeIntervalSince1970 * 1000) } else { PowerBox.clear() }
         if !p.configured { if view == "power" { show("today") }; return false }
         await watchPower(p)
@@ -182,7 +183,7 @@ struct PowerPill: View {
             let tc = text(p)
             HStack(spacing: 7) {
                 Circle().fill(tc.1).frame(width: 8, height: 8)
-                Text(tc.0).font(AppFont.manrope(13, .bold)).monospacedDigit()
+                Text(tc.0).font(AppFont.manrope(13, .bold)).monospacedDigit().contentTransition(.opacity)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 9).padding(.trailing, 11).padding(.vertical, 5)
@@ -621,7 +622,7 @@ struct PowerView: View {
             H2(t: "Світло вдома")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BeatDot(color: dotColor, on: live).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-                Mute(t: status(now)).fixedSize(horizontal: false, vertical: true)
+                Mute(t: status(now)).contentTransition(.opacity).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 6)
             if days.isEmpty {
