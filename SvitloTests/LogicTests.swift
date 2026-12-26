@@ -411,6 +411,14 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 0, "новий графік — новий розрахунок")
     }
 
+    /// енергозбереження спиняє анімації, доки не вимкнули в «Налаштуваннях»; гарячий телефон — завжди
+    func testCalm() {
+        XCTAssertFalse(calmNow(lowPower: false, hot: false, keepMoving: false))
+        XCTAssertTrue(calmNow(lowPower: true, hot: false, keepMoving: false))
+        XCTAssertFalse(calmNow(lowPower: true, hot: false, keepMoving: true))
+        XCTAssertTrue(calmNow(lowPower: false, hot: true, keepMoving: true))
+    }
+
     func testBeat() {
         let t = Date(timeIntervalSince1970: 1_800_000_059.7)
         XCTAssertEqual(Array(Beat(60).entries(from: t, mode: .normal).prefix(2)).map(\.timeIntervalSince1970), [1_800_000_000, 1_800_000_060])

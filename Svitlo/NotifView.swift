@@ -14,6 +14,17 @@ struct NotifView: View {
 
     @State private var icon = UIApplication.shared.alternateIconName ?? ""
     @State private var winterOff = UserDefaults.standard.bool(forKey: "winterOff")
+    @State private var keepMoving = UserDefaults.standard.bool(forKey: KEEP_MOVING)
+
+    private var calmRow: some View {
+        SwRow(title: "Зупиняти анімації в енергозбереженні", sub: "Якщо вимкнути, вони йтимуть і тоді, але заряд сідатиме швидше", on: Binding(
+            get: { !keepMoving },
+            set: { v in
+                keepMoving = !v
+                UserDefaults.standard.set(!v, forKey: KEEP_MOVING)
+                NotificationCenter.default.post(name: calmChanged, object: nil)
+            }))
+    }
 
     var body: some View {
         let N = store.S.notif
@@ -119,6 +130,7 @@ struct NotifView: View {
                             store.objectWillChange.send()
                         }
                     }), top: false)
+                calmRow
             }
             .padding(.top, 12)
 

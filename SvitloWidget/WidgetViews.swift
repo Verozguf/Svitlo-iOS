@@ -659,9 +659,15 @@ struct WatchLiveView: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(t.title).font(.system(size: 14, weight: .semibold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
-                Spacer(minLength: 4)
-                Text(a.name).font(.system(size: 11, weight: .medium, design: .rounded))
+                // назва: ціла, скорочена, а коли місця майже немає (41 мм, «Графіка немає») — жодної замість «…»
+                let name = Text(a.name).font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundColor(.white.opacity(0.55)).lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    name
+                    name.frame(minWidth: 40, idealWidth: 40, maxWidth: .infinity, alignment: .trailing)
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .foregroundColor(tint)
             if let u = t.until {

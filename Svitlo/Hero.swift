@@ -547,16 +547,22 @@ struct Orb: View {
 
 // MARK: - Сніг (грудень — лютий)
 
-/// Прикраси спиняємо в режимі енергозбереження і коли телефон гріється
+/// Прикраси спиняємо в режимі енергозбереження (можна вимкнути в «Налаштуваннях» → «Оформлення») і коли телефон гріється
 func isCalm() -> Bool {
     let p = ProcessInfo.processInfo
-    return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+    return calmNow(lowPower: p.isLowPowerModeEnabled, hot: p.thermalState == .serious || p.thermalState == .critical,
+                   keepMoving: UserDefaults.standard.bool(forKey: KEEP_MOVING))
 }
-/// стежить за енергозбереженням і нагріванням
+func calmNow(lowPower: Bool, hot: Bool, keepMoving: Bool) -> Bool { hot || (lowPower && !keepMoving) }
+/// true — анімації йдуть і в енергозбереженні; ключа немає — спиняються, як і було
+let KEEP_MOVING = "keepMoving"
+let calmChanged = Notification.Name("svitlo.calm")
+/// стежить за енергозбереженням, нагріванням і вимикачем у «Налаштуваннях»
 struct CalmWatch: ViewModifier {
     @Binding var calm: Bool
     func body(content: Content) -> some View {
         content
+            .onReceive(NotificationCenter.default.publisher(for: calmChanged)) { _ in calm = isCalm() }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in calm = isCalm() }
             .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: DispatchQueue.main)) { _ in calm = isCalm() }
     }
@@ -604,7 +610,7 @@ struct Snow: View {
 
     var body: some View {
         if !reduce {
-            // 30 кадрів на секунду досить для снігу; в режимі енергозбереження сніг зупиняється
+            // 30 кадрів на секунду досить для снігу; в режимі енергозбереження сніг зупиняється (isCalm)
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm || idle)) { ctx in
                 Canvas { g, size in
                     fl.resize(size)
