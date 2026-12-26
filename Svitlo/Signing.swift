@@ -31,6 +31,16 @@ enum Signing {
         return alt
     }
 
+    /// програму ставив AltStore, а його дату прочитати не вдалося (дивитися після refresh)
+    @MainActor static var altFailed: Bool { alt == nil && viaAltStore(Bundle.main.infoDictionary ?? [:]) }
+
+    /// AltStore лишає в Info.plist свої ключі (ALTBundleIdentifier) і тип «AltStore Installed App»; Sideloadly — ні
+    static func viaAltStore(_ info: [String: Any]) -> Bool {
+        if info.keys.contains(where: { $0.hasPrefix("ALT") }) { return true }
+        let types = info["UTExportedTypeDeclarations"] as? [[String: Any]] ?? []
+        return types.contains { ($0["UTTypeDescription"] as? String)?.contains("AltStore") == true }
+    }
+
     /// перечитати дату з AltStore; не вийшло — лишається те, що було
     @MainActor static func refresh() async {
         guard embedded != nil, let dir = altFolder else { return }

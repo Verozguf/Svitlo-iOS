@@ -376,8 +376,18 @@ private struct SheetSize: ViewModifier {
 /// «Підпис програми · Дійсний ще 5 дн 3 год» — окремо, щоб компілятор не захлинувся тілом налаштувань
 struct SignCard: View {
     @State private var exp = Signing.expires
+    @State private var failed = false
     var body: some View {
-        card.task { await Signing.refresh(); exp = Signing.expires }
+        card.task { await Signing.refresh(); exp = Signing.expires; failed = Signing.altFailed }
+    }
+    private func altNote(_ over: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Не вдалося отримати доступ до даних AltStore").foregroundColor(Theme.red)
+            if !over { Text("Дату показано з дня встановлення. Якщо відтоді ви натискали Refresh, справжня дата в AltStore.").foregroundColor(Theme.mute) }
+        }
+        .font(AppFont.manrope(14, .medium))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 8)
     }
     @ViewBuilder private var card: some View {
         if let exp {
@@ -386,8 +396,8 @@ struct SignCard: View {
             // програма ще відкривається після дати зі свого файлу — отже, AltStore підклав новий профіль (Refresh файлу не змінює)
             let over = exp <= Date()
             let when = over ? "" : "До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
-            let tip = over ? "Прочитати нову дату з AltStore не вдалося, тож дивіться її там. Нагадувань про неї не буде."
-                : soon ? "Оновіть підпис в AltStore (Refresh) або перевстановіть через Sideloadly, дані збережуться. Якщо вже натиснули Refresh, справжню дату видно в AltStore."
+            let tip = over ? "Нову дату дивіться в AltStore, нагадувань про неї не буде."
+                : soon ? "Оновіть підпис в AltStore (Refresh) або перевстановіть через Sideloadly, дані збережуться."
                            : "За добу до кінця прийде нагадування оновити підпис в AltStore або через Sideloadly."
             VStack(alignment: .leading, spacing: 0) {
                 H3(t: "Підпис програми")
@@ -399,6 +409,7 @@ struct SignCard: View {
                         .font(AppFont.manrope(15, .medium)).foregroundColor(Theme.mute)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
+                    if failed { altNote(over) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("signCard")

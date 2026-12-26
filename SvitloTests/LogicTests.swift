@@ -440,6 +440,9 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(Signing.latest(nil, other, now: now))
         XCTAssertEqual(Signing.left(own, now), "6 дн 0 год")
         XCTAssertNil(Signing.left(own, own))
+        XCTAssertTrue(Signing.viaAltStore(["ALTBundleIdentifier": "ua.svitlo.app"]))
+        XCTAssertTrue(Signing.viaAltStore(["UTExportedTypeDeclarations": [["UTTypeDescription": "AltStore Installed App"]]]))
+        XCTAssertFalse(Signing.viaAltStore(["CFBundleName": "Svitlo"]), "через Sideloadly напису про AltStore немає")
     }
 
     /// енергозбереження спиняє анімації, доки не вимкнули в «Налаштуваннях»; гарячий телефон — завжди
