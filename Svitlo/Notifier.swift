@@ -91,10 +91,10 @@ final class Notifier {
             var day = exp.addingTimeInterval(-24 * 3600)
             if inQuiet(N.quiet, K.minute(day)) { day = quietEnd(N.quiet, after: day) }
             plan.append(("sign-1d", day, "Підпис програми спливає " + (K.dayDiff(exp, day) > 0 ? "завтра" : "сьогодні") + " о " + K.tm(exp)
-                         + ". Оновіть його в AltStore (Refresh) або перевстановіть «Світло» через Sideloadly. Дані збережуться."))
+                         + ". Оновіть його в AltStore (Refresh) або перевстановіть «Світло» через Sideloadly. Дані збережуться. Якщо вже оновили в AltStore, нічого робити не треба."))
             let late = exp.addingTimeInterval(-3 * 3600)
             if !inQuiet(N.quiet, K.minute(late)) {
-                plan.append(("sign-3h", late, "Через 3 години програма перестане відкриватися: підпис спливає о " + K.tm(exp) + ". Оновіть його в AltStore або через Sideloadly."))
+                plan.append(("sign-3h", late, "Через 3 години програма перестане відкриватися: підпис спливає о " + K.tm(exp) + ". Оновіть його в AltStore або через Sideloadly. Якщо вже оновили в AltStore, нічого робити не треба."))
             }
             var drop: [String] = ["sign-1d", "sign-3h"]
             for (id, t, body) in plan where t > now && t < exp {

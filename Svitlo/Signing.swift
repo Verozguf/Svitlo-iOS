@@ -2,6 +2,7 @@ import Foundation
 
 /// Термін дії підпису програми. Sideloadly/AltStore кладуть у програму embedded.mobileprovision
 /// з датою ExpirationDate (для безкоштовного Apple ID — 7 днів від встановлення).
+/// Refresh в AltStore 2.2+ ставить на iPhone лише новий профіль, а цей файл лишається старим: нової дати програма не бачить.
 enum Signing {
     static let expires: Date? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),

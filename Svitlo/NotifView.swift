@@ -377,10 +377,13 @@ private struct SheetSize: ViewModifier {
 struct SignCard: View {
     var body: some View {
         if let exp = Signing.expires {
-            let soon = exp.timeIntervalSinceNow < 24 * 3600
-            let title = Signing.left().map { "Дійсний ще " + $0 } ?? "Підпис сплив"
-            let when = "До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
-            let tip = soon ? "Оновіть підпис в AltStore (Refresh) або перевстановіть через Sideloadly — дані збережуться."
+            let soon = exp > Date() && exp.timeIntervalSinceNow < 24 * 3600
+            let title = Signing.left().map { "Дійсний ще " + $0 } ?? "Підпис уже продовжено"
+            // програма ще відкривається після дати зі свого файлу — отже, AltStore підклав новий профіль (Refresh файлу не змінює)
+            let over = exp <= Date()
+            let when = over ? "" : "До " + K.fdate(exp) + ", " + K.tm(exp) + ". "
+            let tip = over ? "Ви оновили його в AltStore. Нову дату видно лише там, тож і нагадувань про неї не буде."
+                : soon ? "Оновіть підпис в AltStore (Refresh) або перевстановіть через Sideloadly, дані збережуться. Якщо вже натиснули Refresh, справжню дату видно в AltStore."
                            : "За добу до кінця прийде нагадування оновити підпис в AltStore або через Sideloadly."
             VStack(alignment: .leading, spacing: 0) {
                 H3(t: "Підпис програми")
