@@ -81,9 +81,10 @@ final class Notifier {
     /// Нагадати, що підпис програми скоро спливе: за добу і за 3 години.
     /// Дата відома заздалегідь, тож iOS покаже їх сама, навіть коли програма закрита.
     func scheduleSign(_ store: Store) {
-        guard let exp = Signing.expires else { return }
         let N = store.S.notif
-        Task {
+        Task { @MainActor in
+            await Signing.refresh()
+            guard let exp = Signing.expires else { return }
             let st = await c.notificationSettings().authorizationStatus
             guard st == .authorized || st == .provisional else { return }
             let now = Date()

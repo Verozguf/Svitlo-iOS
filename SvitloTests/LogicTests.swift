@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import UserNotifications
 import WidgetKit
+import SQLite3
 @testable import Svitlo
 
 /// Модульні тести розрахунків: графік, стан, зміни, сповіщення, тиша, північ.
@@ -409,6 +410,36 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 1)
         s.S.data = doc([d1: ["3.1": [[900, 960]]]])
         XCTAssertEqual(s.track("3.1").v(K.at(d1, 700)), 0, "новий графік — новий розрахунок")
+    }
+
+    /// дата підпису з бази AltStore: лише для своєї програми; немає бази чи таблиці — nil
+    func testAltStoreDate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("altTest-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertNil(Signing.altDate(in: dir, ids: ["ua.svitlo.app"]))
+        let own = Date(timeIntervalSince1970: 1_800_000_000), other = own.addingTimeInterval(86400)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("AltStore.sqlite").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+        XCTAssertNil(Signing.altDate(in: dir, ids: ["ua.svitlo.app"]))
+        sqlite3_exec(db, """
+            CREATE TABLE ZINSTALLEDAPP (Z_PK INTEGER, ZBUNDLEIDENTIFIER VARCHAR, ZRESIGNEDBUNDLEIDENTIFIER VARCHAR, ZEXPIRATIONDATE TIMESTAMP);
+            INSERT INTO ZINSTALLEDAPP VALUES (1, 'ua.svitlo.app', 'ua.svitlo.app.TEAM', \(own.timeIntervalSinceReferenceDate));
+            INSERT INTO ZINSTALLEDAPP VALUES (2, 'com.other', 'com.other.TEAM', \(other.timeIntervalSinceReferenceDate));
+            """, nil, nil, nil)
+        // база відкрита, зміни ще в журналі — так само, коли працює AltStore
+        XCTAssertEqual(Signing.altDate(in: dir, ids: ["ua.svitlo.app.TEAM", "ua.svitlo.app"]), own)
+        XCTAssertNil(Signing.altDate(in: dir, ids: ["nema"]))
+
+        let now = own.addingTimeInterval(-86400 * 6)
+        XCTAssertEqual(Signing.latest(own, other, now: now), other)
+        XCTAssertEqual(Signing.latest(own, own.addingTimeInterval(-9), now: now), own, "стара дата AltStore")
+        XCTAssertEqual(Signing.latest(own, own.addingTimeInterval(86400 * 900), now: now), own, "неймовірна дата")
+        XCTAssertNil(Signing.latest(nil, other, now: now))
+        XCTAssertEqual(Signing.left(own, now), "6 дн 0 год")
+        XCTAssertNil(Signing.left(own, own))
     }
 
     /// енергозбереження спиняє анімації, доки не вимкнули в «Налаштуваннях»; гарячий телефон — завжди
