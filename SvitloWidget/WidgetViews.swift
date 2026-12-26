@@ -82,6 +82,7 @@ struct Entry: TimelineEntry {
     let items: [QState]
     var sel = 0          // який графік показує малий віджет (перемикається кнопкою)
     var key = ""         // ключ збереженого вибору для цього набору черг
+    var snow = true      // зимове оформлення ввімкнено в програмі
     var url: URL? { (items.indices.contains(sel) ? items[sel] : items.first)?.url }
 }
 
@@ -169,7 +170,7 @@ struct RefreshChip: View {
 /// Записи на кожну зміну стану, кожні 5 хв на 2 год і далі кожні 10 хв до 6 год: колір, відлік і позначка «зараз»
 /// оновлюються самі, навіть без інтернету. iOS малює всі записи наперед, тож зайвих не робимо.
 /// steps: false — лише зміни стану (рядок над годинником відліку не має).
-func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil, got: Date? = nil, steps: Bool = true) -> Timeline<Entry> {
+func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? = nil, got: Date? = nil, steps: Bool = true, snow: Bool = true) -> Timeline<Entry> {
     let (sel, key) = widgetSel(qs)
     let now = Date()
     let plans = qs.map { x -> (q: String, name: String, map: [String: DayM], tr: Track) in
@@ -195,7 +196,7 @@ func timeline(_ doc: Doc?, _ qs: [(String, String)], stale: Bool, home: String? 
         }
         // стан удома — з мережі: якщо iOS понад 2 год не дала віджету оновитися, не показуємо застаріле як правду
         if !items.isEmpty && t.timeIntervalSince(now) < 2 * 3600 { items[0].home = home }
-        return Entry(date: t, items: items, sel: sel, key: key)
+        return Entry(date: t, items: items, sel: sel, key: key, snow: snow)
     }
     // з датчиком оновлюємося частіше: стан удома приходить лише з мережі
     return Timeline(entries: entries, policy: .after(now.addingTimeInterval(stale ? 10 * 60 : home != nil ? 10 * 60 : 15 * 60)))
@@ -228,6 +229,15 @@ struct Pal {
 }
 
 let SNOW: Bool = [12, 1, 2].contains(K.parts(Date()).month ?? 0)
+
+/// Чи не вимкнули в програмі зимове оформлення (сніг на смузі дня)
+private struct SnowKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var snowLook: Bool {
+        get { self[SnowKey.self] }
+        set { self[SnowKey.self] = newValue }
+    }
+}
 
 /// детермінований «випадковий» ряд, як rnd() на сайті (зерно змінюється раз на 10 хв)
 struct Rnd {
@@ -300,8 +310,9 @@ struct WidgetRoot: View {
                     }
                 }
             }
+            .environment(\.snowLook, e.snow)
             .containerBackground(for: .widget) {
-                ZStack { pal.gradient; if SNOW { SnowLayer(seed: wseed(e.date)).snowFade() } }
+                ZStack { pal.gradient; if SNOW && e.snow { SnowLayer(seed: wseed(e.date)).snowFade() } }
             }
             }
         }
@@ -545,11 +556,12 @@ struct DayBar: View {
     let nowMin: Int?
     let seed: Int
     @Environment(\.widgetRenderingMode) private var rm
+    @Environment(\.snowLook) private var look
 
     var body: some View {
         // тонований / прозорий початковий екран (iOS 18): кольорів немає, тож світло — напівпрозоре, відключення — суцільне
         let acc = rm != .fullColor
-        let snowOn = SNOW && !acc
+        let snowOn = SNOW && look && !acc
         let k = min(1, H / 12), O: CGFloat = snowOn ? (6 * k).rounded() : 0   // місце для снігу НАД смугою
         Canvas { cx, size in
             let w = size.width, R = H / 2

@@ -135,11 +135,14 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/Svitlo.app Payload/
-          # Тимчасовий підпис лише щоб AltStore побачив, яка спільна папка потрібна програмі (Svitlo/AltStore.entitlements);
+          # Тимчасовий підпис лише щоб AltStore побачив, які спільні папки потрібні програмі й віджетам (*.entitlements);
           # справжній підпис ставить він сам.
-          codesign -f -s - Payload/Svitlo.app/PlugIns/SvitloWidget.appex
-          codesign -f -s - --entitlements Svitlo/AltStore.entitlements Payload/Svitlo.app
-          codesign -d --entitlements - --xml Payload/Svitlo.app | grep -q group.com.rileytestut.AltStore
+          codesign -f -s - --entitlements SvitloWidget/SvitloWidget.entitlements Payload/Svitlo.app/PlugIns/SvitloWidget.appex
+          codesign -f -s - --entitlements Svitlo/Svitlo.entitlements Payload/Svitlo.app
+          codesign -d --entitlements - --xml Payload/Svitlo.app > app.ent
+          grep -q group.com.rileytestut.AltStore app.ent && grep -q group.ua.svitlo.app app.ent
+          codesign -d --entitlements - --xml Payload/Svitlo.app/PlugIns/SvitloWidget.appex > widget.ent
+          grep -q group.ua.svitlo.app widget.ent
           ls Payload/Svitlo.app/PlugIns
           zip -qry Svitlo.ipa Payload
           ls -la Svitlo.ipa

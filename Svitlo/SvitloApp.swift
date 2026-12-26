@@ -188,6 +188,7 @@ struct Root: View {
         .modifier(NetWatch())
         .onChange(of: phase) { p in
             // програма може жити в пам'яті кілька днів: історію («Вчора», «Вдома») теж треба освіжати
+            if p == .active { store.shareWidgets() }
             if p == .active { let rolled = store.dayRolled(); Task { await store.loadHist(force: rolled) } }
             if p == .active && store.sinceLoad > 60_000 { Task { await store.load() } }
             if p == .background { Notifier.scheduleBG(); Live.sync(store); Store.flushSave() }

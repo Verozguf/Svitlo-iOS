@@ -125,7 +125,7 @@ final class Notifier {
             // і щойно заплановані сповіщення зникають.
             let keep = Set((store.setup && N.on) ? reqs.map(\.identifier) : [])
             let pend = await c.pendingNotificationRequests()
-            let on = store.setup && N.on
+            let on = store.setup && N.on && !N.bot
             let stale = pend.map(\.identifier).filter { id in
                 // відкладене до кінця тиші: вимкнули сповіщення (усі або саме ці) — уранці воно вже не потрібне
                 // графік на сьогодні, що з'явився вже цього дня, приходить і тим, хто стежить лише за змінами (dayNotes)
@@ -318,7 +318,7 @@ final class Notifier {
 
     func dayNotes(before: Doc?, after: Doc, store: Store, now: Date = Date()) -> [DayNote] {
         let N = store.S.notif
-        guard N.on, before != nil else { return [] }
+        guard N.on, !N.bot, before != nil else { return [] }   // bot: про зміни вже написав Telegram-бот
         let sb = Notifier.sig(before), sa = Notifier.sig(after)
         let tmr = K.key(K.addDays(now, 1))
         // у режимі тиші повідомлення прийде вранці, тож «сьогодні» й «завтра» рахуємо від того моменту

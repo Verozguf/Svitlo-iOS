@@ -223,9 +223,9 @@ struct PowerCard: View {
                             Text(o.1.map { durM(max(1, Int($0.timeIntervalSince(o.0) / 60))) } ?? "триває").foregroundColor(Theme.mute))
                     }
                 }
-                // віджет не бачить налаштувань програми (без App Group, щоб .ipa ставилась будь-чим),
-                // тож код туди вставляють самі: копіюємо його одним дотиком
-                Button {
+                // спільної папки немає (її не дав той, хто підписував), і віджет не бачить налаштувань програми:
+                // код туди вставляють самі, копіюємо його одним дотиком
+                if AppBox.folder == nil { Button {
                     // лише на цьому iPhone (не в спільний буфер з Mac чи iPad) і зникає з буфера за 10 хв
                     UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: Secret.powerKey]],
                                                   options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
@@ -237,10 +237,10 @@ struct PowerCard: View {
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card2))
                 }
-                .buttonStyle(.plain).padding(.top, 10).accessibilityIdentifier("copyPowerKey")
+                .buttonStyle(.plain).padding(.top, 10).accessibilityIdentifier("copyPowerKey") }
                 Button {
                     Secret.powerKey = ""; saved = false
-                    show = false; store.S.notif.pw = false; store.save(); store.power = nil
+                    show = false; store.S.notif.pw = false; store.save(); store.power = nil   // save прибирає код і з віджетів
                     Live.sync(store)   // стан дому зникає і з екрана блокування одразу
                     if store.view == "power" { store.show("today") }
                 } label: {
@@ -266,6 +266,7 @@ struct PowerCard: View {
             case false?: bad = true; Secret.powerKey = old; saved = !old.isEmpty
             case nil: Secret.powerKey = old; saved = !old.isEmpty; store.toast("Сервер не відповідає. Спробуйте ще раз")
             }
+            store.shareWidgets()
         }
     }
 

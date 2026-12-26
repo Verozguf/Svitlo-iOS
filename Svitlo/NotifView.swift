@@ -42,11 +42,12 @@ struct NotifView: View {
                 Seg(items: [(0, "Ні"), (15, "15 хв"), (30, "30 хв"), (60, "1 год")], sel: bind(\.lead))
                     .padding(.vertical, 10)
                     .saturation(off ? 0.3 : 1)
-                SwRow(title: "Графік змінено", sub: "Коли обленерго змінює години на сьогодні чи завтра", on: bind(\.chg))
-                SwRow(title: "Графік на завтра", sub: "Щойно його опублікують, зазвичай увечері", on: bind(\.tmr))
+                changeRows
                 SwRow(title: "Світло вимкнули / дали", sub: "У момент зміни — скільки триватиме і коли наступна", on: bind(\.flip))
             }
             .padding(.top, 12)
+
+            BotCard()
 
             let island = Live.hasIsland
             H3(t: island ? "Динамічний острів" : "Екран блокування")
@@ -98,7 +99,7 @@ struct NotifView: View {
                 BigButton(action: { Notifier.shared.test(store) }) { Text("Надіслати тестове сповіщення") }
                     .padding(.top, 14)
             }
-            Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням.", size: 13)
+            Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням. Бот у Telegram пише без затримки.", size: 13)
                 .padding(.top, 14)
 
             Fold(t: "Як додати віджет") { WidgetCard() }
@@ -127,6 +128,7 @@ struct NotifView: View {
                         withAnimation(.easeInOut(duration: 0.35)) {
                             winterOff = !v
                             UserDefaults.standard.set(!v, forKey: "winterOff")
+                            store.shareWidgets()
                             store.objectWillChange.send()
                         }
                     }), top: false)
@@ -161,6 +163,13 @@ struct NotifView: View {
             qTo = K.at(K.key(Date()), store.S.notif.quiet.to)
             Task { await updateStatus() }
         }
+    }
+
+    /// Про ці зміни може писати бот (BotCard): тоді програма їх не повторює
+    @ViewBuilder private var changeRows: some View {
+        let bot = store.S.notif.bot
+        SwRow(title: "Графік змінено", sub: bot ? "Пише бот у Telegram" : "Коли обленерго змінює години на сьогодні чи завтра", on: bind(\.chg), disabled: bot)
+        SwRow(title: "Графік на завтра", sub: bot ? "Пише бот у Telegram" : "Щойно його опублікують, зазвичай увечері", on: bind(\.tmr), disabled: bot)
     }
 
     /// «Світло 1.0.1.3 (збірка 105)» з Info.plist
@@ -482,5 +491,36 @@ enum AppUpdate {
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
               let i = try? JSONDecoder().decode(Info.self, from: d), newer(i.version, than: current) else { return nil }
         return i
+    }
+}
+
+/// Зміни графіка через Telegram-бота: iOS дає програмі оновитися у фоні, коли захоче, а бот пише сам, щойно сервер побачить зміну
+struct BotCard: View {
+    @EnvironmentObject var store: Store
+    static let name = "svitlo_khmbot"
+
+    /// t.me/…?start=q31-42: спершу вибраний графік, далі інші з увімкненими сповіщеннями (бот стежить за 4 чергами)
+    static func link(_ profiles: [Profile], active: String?) -> URL {
+        let cur = profiles.first { $0.id == active }
+        var qs: [String] = []
+        for p in [cur].compactMap({ $0 }) + profiles.filter(\.on) where !qs.contains(p.q) && QS.contains(p.q) { qs.append(p.q) }
+        let tail = qs.prefix(4).map { $0.replacingOccurrences(of: ".", with: "") }.joined(separator: "-")
+        return URL(string: "https://t.me/" + name + (tail.isEmpty ? "" : "?start=q" + tail))!
+    }
+
+    var body: some View {
+        H3(t: "Миттєво в Telegram")
+        Card {
+            Mute(t: "Наш бот «Світло Хмельниччина» пише про зміну графіка одразу, навіть коли програма закрита. Він відкриється вже з вашими чергами: натисніть «Почати».")
+                .fixedSize(horizontal: false, vertical: true)
+            BigButton(height: 48, action: { UIApplication.shared.open(BotCard.link(store.S.profiles, active: store.S.active)) }) {
+                Label("Відкрити бота", systemImage: "paperplane.fill")
+            }
+            .padding(.top, 10).padding(.bottom, 4)
+            .accessibilityIdentifier("openBot")
+            SwRow(title: "Про зміни пише лише бот", sub: "Програма не повторюватиме «Графік змінено» і «Графік на завтра»", on: Binding(
+                get: { store.S.notif.bot },
+                set: { store.S.notif.bot = $0; store.save(); Notifier.shared.reschedule(store) }))
+        }
     }
 }

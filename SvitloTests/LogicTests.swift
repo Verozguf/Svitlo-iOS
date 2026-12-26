@@ -743,4 +743,57 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(s.homeOn)
         XCTAssertEqual(s.nextText, "Увімкнуть о 16:00")
     }
+
+    // MARK: віджети з програми, бот
+
+    func testAppBox() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("box-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertNil(AppBox.read(dir), "папка порожня — віджет налаштовують руками")
+        XCTAssertNil(AppBox.read(nil))
+        XCTAssertFalse(AppBox.write(WidgetCfg(), nil))
+        let one = WidgetCfg.One(q: "3.1", name: "Дім")
+        let bad = WidgetCfg.One(q: "9.9", name: "?")
+        XCTAssertTrue(AppBox.write(WidgetCfg(list: [one, bad, one, one, one, one], code: "код", winterOff: true), dir))
+        let c = try XCTUnwrap(AppBox.read(dir))
+        XCTAssertEqual(c.list, [one, one, one, one], "лише справжні черги, до чотирьох")
+        XCTAssertEqual(c.code, "код")
+        XCTAssertTrue(c.winterOff)
+        XCTAssertTrue(AppBox.write(WidgetCfg(list: [one]), dir))
+        XCTAssertEqual(AppBox.read(dir)?.code, "", "вийшли з датчика — коду немає і тут")
+    }
+
+    /// AltStore дописує до назви групи код команди
+    func testGroupName() {
+        let p: [String: Any] = ["Entitlements": ["com.apple.security.application-groups": ["group.com.rileytestut.AltStore.ABC", "group.ua.svitlo.app.ABC"]]]
+        XCTAssertEqual(Provision.group(AppBox.group, in: p), "group.ua.svitlo.app.ABC")
+        XCTAssertEqual(Provision.group(Signing.altGroup, in: p), "group.com.rileytestut.AltStore.ABC")
+        XCTAssertNil(Provision.group(AppBox.group, in: [:]))
+    }
+
+    func testWidgetSnowFollowsApp() {
+        let d = doc([d1: ["3.1": [[600, 840]]]])
+        XCTAssertTrue(timeline(d, [("3.1", "Дім")], stale: false, snow: false).entries.allSatisfy { !$0.snow })
+        XCTAssertTrue(timeline(d, [("3.1", "Дім")], stale: false).entries.allSatisfy { $0.snow })
+    }
+
+    func testBotLink() {
+        let a = Profile(id: "a", name: "Дім", q: "3.1"), b = Profile(id: "b", name: "Батьки", q: "4.2")
+        let same = Profile(id: "c", name: "Дача", q: "3.1"), off = Profile(id: "d", name: "", q: "6.1", on: false)
+        XCTAssertEqual(BotCard.link([a, b, same, off], active: "b").absoluteString, "https://t.me/svitlo_khmbot?start=q42-31")
+        XCTAssertEqual(BotCard.link([a, off], active: "d").absoluteString, "https://t.me/svitlo_khmbot?start=q61-31")
+        XCTAssertEqual(BotCard.link([], active: nil).absoluteString, "https://t.me/svitlo_khmbot")
+    }
+
+    /// Про зміни пише бот: програма мовчить, а попередження перед відключенням лишаються
+    func testBotReplacesChangeNotes() throws {
+        let was = doc([d1: ["3.1": [[600, 840]]]]), now = doc([d1: ["3.1": [[600, 900]]]])
+        let s = store(now)
+        XCTAssertEqual(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 480)).count, 1)
+        s.S.notif.bot = true
+        XCTAssertTrue(Notifier.shared.dayNotes(before: was, after: now, store: s, now: K.at(d1, 480)).isEmpty)
+        let old = try JSONDecoder().decode(NotifS.self, from: Data(#"{"on":true}"#.utf8))
+        XCTAssertFalse(old.bot, "після оновлення нічого не вимикається саме")
+    }
 }

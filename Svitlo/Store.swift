@@ -131,6 +131,20 @@ final class Store: ObservableObject {
             try? d.write(to: u, options: [.atomic, .noFileProtection])
         }
         AppLinks.updateShortcuts(self)
+        shareWidgets()
+    }
+
+    private var boxed: WidgetCfg?
+    /// Віджети беруть графіки, код датчика й зимове оформлення з програми, якщо спільна папка є.
+    /// У фоні не пишемо: нічого з цього там не міняють, а Keychain до розблокування телефона мовчить.
+    func shareWidgets() {
+        guard AppBox.folder != nil, setup, !locked, UIApplication.shared.applicationState != .background else { return }
+        let c = WidgetCfg(list: S.profiles.prefix(4).map { WidgetCfg.One(q: $0.q, name: $0.name) },
+                          code: Secret.powerKey, winterOff: UserDefaults.standard.bool(forKey: "winterOff"))
+        if boxed == nil { boxed = AppBox.read() }
+        guard c != boxed, AppBox.write(c) else { return }
+        boxed = c
+        WidgetCenter.shared.reloadAllTimelines()
     }
     nonisolated private static let io = DispatchQueue(label: "svitlo.save", qos: .userInitiated)
     /// дочекатися запису: перед тим, як iOS приспить програму

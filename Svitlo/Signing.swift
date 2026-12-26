@@ -9,16 +9,7 @@ import SQLite3
 enum Signing {
     static let altGroup = "group.com.rileytestut.AltStore"
 
-    private static let profile: [String: Any]? = {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url),
-              let s = String(data: data, encoding: .isoLatin1),
-              let a = s.range(of: "<?xml"), let b = s.range(of: "</plist>"),
-              let xml = String(s[a.lowerBound..<b.upperBound]).data(using: .isoLatin1)
-        else { return nil }
-        return try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any]
-    }()
-    private static let embedded = profile?["ExpirationDate"] as? Date
+    private static let embedded = Provision.plist?["ExpirationDate"] as? Date
     /// дата з AltStore; живе лише в пам'яті
     @MainActor private static var alt: Date?
 
@@ -48,13 +39,7 @@ enum Signing {
         if let d = await Task.detached(priority: .utility, operation: { Signing.altDate(in: dir, ids: ids) }).value { alt = d }
     }
 
-    /// AltStore додає до назви групи код команди, тож справжню назву беремо з профілю
-    private static var altFolder: URL? {
-        let ent = profile?["Entitlements"] as? [String: Any]
-        let groups = ent?["com.apple.security.application-groups"] as? [String] ?? []
-        guard let g = groups.first(where: { $0.hasPrefix(altGroup) }) else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g)?.appendingPathComponent("Database")
-    }
+    private static var altFolder: URL? { Provision.folder(altGroup)?.appendingPathComponent("Database") }
 
     /// Читаємо копію: чужу базу не відкриваємо й не блокуємо. Копію одразу стираємо.
     static func altDate(in dir: URL, ids: [String]) -> Date? {

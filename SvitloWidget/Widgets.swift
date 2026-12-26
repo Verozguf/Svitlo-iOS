@@ -34,6 +34,7 @@ enum QueueOpt: String, AppEnum {
 struct PickQueue: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Графіки"
     static var description = IntentDescription("Одна чи кілька черг. Середній віджет покаже два графіки, великий — до чотирьох.")
+    @Parameter(title: "Брати з програми", description: "Черги, назви й код датчика — як у програмі. Вимкніть, щоб вибрати інші для цього віджета.", default: true) var fromApp: Bool
     @Parameter(title: "Черга", default: .q31) var queue: QueueOpt
     @Parameter(title: "Назва", default: "Дім") var name: String
     @Parameter(title: "Черга 2") var queue2: QueueOpt?
@@ -50,6 +51,13 @@ struct PickQueue: WidgetConfigurationIntent {
         if let q = queue3 { o.append((q.rawValue, name3)) }
         if let q = queue4 { o.append((q.rawValue, name4)) }
         return o
+    }
+
+    /// Що показувати: з програми, якщо так вибрано і спільна папка є, інакше — вписане в самому віджеті
+    var picked: (list: [(String, String)], code: String, snow: Bool) {
+        let box = AppBox.read(), snow = !(box?.winterOff ?? false)
+        if fromApp, let box, !box.list.isEmpty { return (box.list.map { ($0.q, $0.name) }, box.code, snow) }
+        return (list, powerKey, snow)
     }
 }
 
@@ -91,22 +99,24 @@ func loadHome(_ key: String) async -> String? {
 struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> Entry { sample(2) }
     func snapshot(for c: PickQueue, in context: Context) async -> Entry {
-        if context.isPreview { return sample(context.family == .systemSmall ? 1 : c.list.count) }
-        async let h = loadHome(c.powerKey)      // обидва запити разом: iOS дає віджету мало часу
+        let p = c.picked
+        if context.isPreview { return sample(context.family == .systemSmall ? 1 : p.list.count) }
+        async let h = loadHome(p.code)      // обидва запити разом: iOS дає віджету мало часу
         let (doc, s) = await loadDoc()
         let home = await h
-        let (sel, key) = widgetSel(c.list)
-        var items = c.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }
+        let (sel, key) = widgetSel(p.list)
+        var items = p.list.map { QState.at(doc, q: $0.0, name: $0.1, Date(), stale: s) }
         for i in items.indices { items[i].got = widgetGot() }
         if !items.isEmpty { items[0].home = home }
-        return Entry(date: Date(), items: items, sel: sel, key: key)
+        return Entry(date: Date(), items: items, sel: sel, key: key, snow: p.snow)
     }
     func timeline(for c: PickQueue, in context: Context) async -> Timeline<Entry> {
-        async let h = loadHome(c.powerKey)      // обидва запити разом: iOS дає віджету мало часу
+        let p = c.picked
+        async let h = loadHome(p.code)      // обидва запити разом: iOS дає віджету мало часу
         let (doc, s) = await loadDoc()
         let home = await h
         reloadControls()
-        return SvitloTimeline(doc, c.list, s, home: home, got: widgetGot(), steps: context.family != .accessoryInline)
+        return SvitloTimeline(doc, p.list, s, home: home, got: widgetGot(), steps: context.family != .accessoryInline, snow: p.snow)
     }
     func sample(_ n: Int) -> Entry {
         let now = Date(), k = K.minute(now)
@@ -120,8 +130,8 @@ struct Provider: AppIntentTimelineProvider {
     }
 }
 
-func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: String?, got: Date?, steps: Bool) -> Timeline<Entry> {
-    timeline(doc, qs, stale: s, home: home, got: got, steps: steps)
+func SvitloTimeline(_ doc: Doc?, _ qs: [(String, String)], _ s: Bool, home: String?, got: Date?, steps: Bool, snow: Bool) -> Timeline<Entry> {
+    timeline(doc, qs, stale: s, home: home, got: got, steps: steps, snow: snow)
 }
 
 struct StatusWidget: Widget {
@@ -130,7 +140,7 @@ struct StatusWidget: Widget {
             WidgetRoot(e: e).widgetURL(e.url)
         }
         .configurationDisplayName("Світло")
-        .description("Стан світла, відлік і графік на день. Черги — у «Змінити віджет»: середній покаже два графіки, великий — до чотирьох, а на малому їх перемикає кнопка.")
+        .description("Стан світла, відлік і графік на день. Черги беруться з програми, а інші можна вибрати в «Змінити віджет»: середній покаже два графіки, великий — до чотирьох, а на малому їх перемикає кнопка.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
         .contentMarginsDisabled()
     }

@@ -253,9 +253,10 @@ struct NotifS: Codable, Equatable {
     var flip = true        // сповіщення в момент, коли світло вимикають / вмикають
     var live = false       // Live Activity: Динамічний острів і екран блокування
     var pw = false         // розетка Tapo вдома: «зникло / дали світло»
+    var bot = false        // про зміни графіка пише Telegram-бот, програма не повторює
 
     init() {}
-    enum CodingKeys: String, CodingKey { case on, lead, chg, tmr, quiet, flip, live, pw }
+    enum CodingKeys: String, CodingKey { case on, lead, chg, tmr, quiet, flip, live, pw, bot }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         on = (try? c.decode(Bool.self, forKey: .on)) ?? false
@@ -266,6 +267,7 @@ struct NotifS: Codable, Equatable {
         flip = (try? c.decode(Bool.self, forKey: .flip)) ?? true
         live = (try? c.decode(Bool.self, forKey: .live)) ?? false
         pw = (try? c.decode(Bool.self, forKey: .pw)) ?? false
+        bot = (try? c.decode(Bool.self, forKey: .bot)) ?? false
     }
 }
 
