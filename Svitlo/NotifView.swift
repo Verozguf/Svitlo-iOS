@@ -47,6 +47,7 @@ struct NotifView: View {
             }
             .padding(.top, 12)
 
+            WhenCard()
             BotCard()
 
             let island = Live.hasIsland
@@ -99,9 +100,6 @@ struct NotifView: View {
                 BigButton(action: { Notifier.shared.test(store) }) { Text("Надіслати тестове сповіщення") }
                     .padding(.top, 14)
             }
-            Mute(t: "Попередження перед відключенням iPhone покаже за графіком навіть без інтернету. Про зміну графіка програма дізнається, коли iOS дозволить їй оновитися у фоні, тож таке сповіщення може прийти із запізненням. Бот у Telegram пише без затримки.", size: 13)
-                .padding(.top, 14)
-
             Fold(t: "Як додати віджет") { WidgetCard() }
 
             Fold(t: "Як додати в Пункт керування") {
@@ -491,6 +489,41 @@ enum AppUpdate {
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
               let i = try? JSONDecoder().decode(Info.self, from: d), newer(i.version, than: current) else { return nil }
         return i
+    }
+}
+
+/// Коли яке сповіщення приходить. Програму підписано безкоштовним Apple ID, а надсилати сповіщення із сервера
+/// Apple дозволяє лише з платним акаунтом розробника: попередження iPhone показує сам, про зміни програма дізнається у фоні
+struct WhenCard: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        H3(t: "Коли приходять")
+        Card {
+            row("clock.fill", "Вчасно, навіть без інтернету",
+                "Попередження перед відключенням і «Світло вимкнули / дали»: iPhone знає час наперед із графіка.")
+            row("hourglass", "Можуть запізнитися",
+                "«Графік змінено», «Графік на завтра»" + (store.power != nil ? " і датчик удома" : "")
+                + ": інколи на кілька годин або аж коли відкриєте програму.")
+            Mute(t: "Чому так: програма не з App Store, її підписано безкоштовним Apple ID. Надсилати сповіщення із сервера одразу Apple дозволяє лише програмам із платним підписом, тому «Світло» перевіряє графік саме, коли iOS дасть йому попрацювати у фоні.", size: 13)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+            Mute(t: "Щоб було швидше: не закривайте програму змахом угору зі списку відкритих, бо тоді iOS її не оновлює. Або ввімкніть бота нижче, він пише одразу.", size: 13)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        }
+    }
+
+    private func row(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon).font(.system(size: 17, weight: .bold)).foregroundColor(Theme.mute)
+                .frame(width: 24).padding(.top, 2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(AppFont.manrope(16, .bold))
+                Text(text).font(AppFont.manrope(13, .medium)).foregroundColor(Theme.mute)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 

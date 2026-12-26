@@ -488,8 +488,8 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-/// Торкнулися смуги дня — над пальцем видно час і стан: «16:30 · світла немає до 18:00».
-/// Лише дотик (не перетягування): горизонтальний жест на сторінці перемикає графіки.
+/// Торкнулися смуги дня або ведуть по ній пальцем — над ним видно час і стан: «16:30 · світла немає до 18:00».
+/// Свайп поза смугою, як і раніше, перемикає графіки (PullObserver смугу пропускає).
 struct BarScrub: View {
     let m: DayM
     let day: Date
@@ -501,26 +501,36 @@ struct BarScrub: View {
         return fm(t) + " · " + (p[2] == 1 ? "світла немає до " : "світло є до ") + fm(min(p[1], 1440))
     }
 
+    private func touch(_ part: CGFloat, _ phase: ScrubArea.Phase) {
+        let t = scrubMinute(part, step: 30)
+        hideTick += 1
+        switch phase {
+        case .tap:
+            Haptic.tap()
+            withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
+        case .move:
+            if minute != t {
+                if minute == nil { withAnimation(.easeOut(duration: 0.15)) { minute = t } } else { minute = t }
+                Haptic.select()
+            }
+            return   // поки палець на смузі, підказка не ховається
+        case .end: break
+        }
+        let tick = hideTick
+        DispatchQueue.main.asyncAfter(deadline: .now() + (phase == .tap ? 6 : 3)) {
+            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
+        }
+    }
+
     var body: some View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .topLeading) {
-                Color.clear.contentShape(Rectangle())
-                    .gesture(SpatialTapGesture().onEnded { e in
-                        let x = min(max(0, e.location.x), w)
-                        let t = min(1410, Int((x / max(1, w) * 1440 / 30).rounded()) * 30)
-                        Haptic.tap()
-                        withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
-                        hideTick += 1
-                        let tick = hideTick
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
-                        }
-                    })
+                ScrubArea(on: touch)
                     .accessibilityElement()
                     .accessibilityIdentifier("dayBar")
                     .accessibilityLabel("Смуга дня")
-                    .accessibilityHint("Торкніться, щоб побачити час і стан у цьому місці")
+                    .accessibilityHint("Торкніться або проведіть пальцем, щоб побачити час і стан у цьому місці")
                     .accessibilityAddTraits(.isButton)
                 if let t = minute {
                     let x = CGFloat(t) / 1440 * w

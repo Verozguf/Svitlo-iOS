@@ -98,6 +98,13 @@ final class SwipeTests: XCTestCase {
         // підказка ховається за кілька секунд: шукаємо одразу текст із потрібним часом
         let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '12:00' AND label CONTAINS 'світл'")).firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 4), "Після торкання смуги посередині немає підказки «12:00 · світл…»")
+        // ведемо пальцем, не відпускаючи: час іде за ним, а графік не перемикається
+        let who = app.staticTexts["heroName"].label
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+        let moved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '18:00' AND label CONTAINS 'світл'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 2.5), "Підказка не йде за пальцем до «18:00»")
+        XCTAssertEqual(app.staticTexts["heroName"].label, who, "Рух по смузі перемкнув графік")
     }
 
     /// «Налаштування»: картка нової версії і кнопка «Скопіювати код для віджета»

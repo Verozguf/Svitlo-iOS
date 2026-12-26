@@ -70,10 +70,11 @@ struct PullObserver: UIViewRepresentable {
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
 
-        /// не реагувати, коли гортають вбудовану горизонтальну стрічку (пігулки графіків)
+        /// не реагувати, коли гортають вбудовану горизонтальну стрічку (пігулки графіків) або водять по смузі дня
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
             var v = t.view
             while let x = v, x !== sv {
+                if x is ScrubArea.Area { return false }
                 if let inner = x as? UIScrollView, inner.contentSize.width > inner.bounds.width + 1 { return false }
                 v = x.superview
             }

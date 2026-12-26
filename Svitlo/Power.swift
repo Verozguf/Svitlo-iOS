@@ -639,7 +639,7 @@ struct PowerView: View {
 }
 
 
-/// Торкання смуг «Вдома»/«Графік»: над пальцем час (крок 5 хв) і стан, як на смузі дня.
+/// Торкання смуг «Вдома»/«Графік» або рух по них пальцем: над ним час (крок 5 хв) і стан, як на смузі дня.
 struct PowerScrub: View {
     let d: PowerDay
     @Binding var minute: Int?
@@ -658,22 +658,32 @@ struct PowerScrub: View {
         return (fm(t) + " · " + home, sch)
     }
 
+    private func touch(_ part: CGFloat, _ phase: ScrubArea.Phase) {
+        let t = scrubMinute(part, step: 5)
+        hideTick += 1
+        switch phase {
+        case .tap:
+            Haptic.tap()
+            withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
+        case .move:
+            if minute != t {
+                if minute == nil { withAnimation(.easeOut(duration: 0.15)) { minute = t } } else { minute = t }
+                Haptic.select()
+            }
+            return   // поки палець на смузі, підказка не ховається
+        case .end: break
+        }
+        let tick = hideTick
+        DispatchQueue.main.asyncAfter(deadline: .now() + (phase == .tap ? 6 : 3)) {
+            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
+        }
+    }
+
     var body: some View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .topLeading) {
-                Color.clear.contentShape(Rectangle())
-                    .gesture(SpatialTapGesture().onEnded { e in
-                        let x = min(max(0, e.location.x), w)
-                        let t = min(1435, Int((x / max(1, w) * 1440 / 5).rounded()) * 5)
-                        Haptic.tap()
-                        withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
-                        hideTick += 1
-                        let tick = hideTick
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
-                        }
-                    })
+                ScrubArea(on: touch)
                     .accessibilityHidden(true)
                 if let t = minute {
                     Rectangle().fill(Theme.ink).frame(width: 2, height: g.size.height)

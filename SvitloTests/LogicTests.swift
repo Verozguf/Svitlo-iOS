@@ -796,4 +796,14 @@ final class LogicTests: XCTestCase {
         let old = try JSONDecoder().decode(NotifS.self, from: Data(#"{"on":true}"#.utf8))
         XCTAssertFalse(old.bot, "після оновлення нічого не вимикається саме")
     }
+
+    /// Водять пальцем по смузі: крок і краї
+    func testScrubMinute() {
+        XCTAssertEqual(scrubMinute(0, step: 30), 0)
+        XCTAssertEqual(scrubMinute(0.5, step: 30), 720)
+        XCTAssertEqual(scrubMinute(0.51, step: 30), 720)
+        XCTAssertEqual(scrubMinute(1, step: 30), 1410)
+        XCTAssertEqual(scrubMinute(1, step: 5), 1435)
+        XCTAssertEqual(scrubMinute(0.501, step: 5), 720)
+    }
 }
