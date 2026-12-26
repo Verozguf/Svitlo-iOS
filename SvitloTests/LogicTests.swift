@@ -805,5 +805,12 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(scrubMinute(1, step: 30), 1410)
         XCTAssertEqual(scrubMinute(1, step: 5), 1435)
         XCTAssertEqual(scrubMinute(0.501, step: 5), 720)
+        // на «Графіку» — пів години, на якій стоїть риска
+        XCTAssertEqual(scrubHalf(0), 0)
+        XCTAssertEqual(scrubHalf(0.5), 720)
+        XCTAssertEqual(scrubHalf(0.519), 720)
+        XCTAssertEqual(scrubHalf(0.521), 750)
+        XCTAssertEqual(scrubHalf(1), 1410)
+        for h in 0..<48 { XCTAssertEqual(scrubHalf(CGFloat(h * 30) / 1440), h * 30) }
     }
 }

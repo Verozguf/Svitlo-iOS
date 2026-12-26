@@ -61,6 +61,12 @@ struct ScrubArea: UIViewRepresentable {
     }
 }
 
+/// Пів години, на якій стоїть риска: 15:30 — від 15:30 до 16:00. Не найближчі, а саме ці:
+/// тоді напис завжди збігається з кольором смуги під рискою. 0.05 — запас на долі пікселя.
+func scrubHalf(_ part: CGFloat) -> Int {
+    min(47, max(0, Int(part * 48 + 0.05))) * 30
+}
+
 /// Хвилина доби під пальцем, з кроком step
 func scrubMinute(_ part: CGFloat, step: Int) -> Int {
     min(1440 - step, Int((part * 1440 / CGFloat(step)).rounded()) * step)

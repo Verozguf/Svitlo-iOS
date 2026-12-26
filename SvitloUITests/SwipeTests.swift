@@ -102,7 +102,7 @@ final class SwipeTests: XCTestCase {
         let who = app.staticTexts["heroName"].label
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
-        let moved = app.staticTexts.matching(NSPredicate(format: "(label BEGINSWITH '18:0' OR label BEGINSWITH '17:5') AND label CONTAINS 'світл'")).firstMatch
+        let moved = app.staticTexts.matching(NSPredicate(format: "(label BEGINSWITH '18:00' OR label BEGINSWITH '17:30') AND label CONTAINS 'світл'")).firstMatch
         XCTAssertTrue(moved.waitForExistence(timeout: 2.5), "Підказка не йде за пальцем до «18:00»")
         XCTAssertEqual(app.staticTexts["heroName"].label, who, "Рух по смузі перемкнув графік")
     }

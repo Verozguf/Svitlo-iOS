@@ -495,7 +495,7 @@ struct BarScrub: View {
     let day: Date
     @State private var pos: CGFloat? = nil     // місце риски: 0 — північ, 1 — кінець доби
     @State private var dragging = false
-    @State private var lastHalf = -1           // легенька вібрація раз на пів години, а не на кожні 5 хв
+    @State private var lastHalf = -1           // легенька вібрація, коли змінюється час
     @State private var hideTick = 0
 
     static func tip(_ m: DayM, _ t: Int) -> String {
@@ -503,7 +503,7 @@ struct BarScrub: View {
         return fm(t) + " · " + (p[2] == 1 ? "світла немає до " : "світло є до ") + fm(min(p[1], 1440))
     }
 
-    /// Торкання — на найближчі пів години (пальцем точніше не влучити); рух — риска точно під пальцем, час з кроком 5 хв
+    /// Торкання — на найближчі пів години (пальцем точніше не влучити); рух — риска точно під пальцем, а час по пів години, як в обленерго
     private func touch(_ part: CGFloat, _ phase: ScrubArea.Phase) {
         hideTick += 1
         switch phase {
@@ -512,7 +512,7 @@ struct BarScrub: View {
             Haptic.tap()
             withAnimation(.easeOut(duration: 0.15)) { pos = pos.map { abs($0 - p) < 0.001 } == true ? nil : p }
         case .move:
-            let half = scrubMinute(part, step: 30)
+            let half = scrubHalf(part)
             if dragging { pos = part } else {
                 dragging = true
                 withAnimation(.easeOut(duration: 0.15)) { pos = part }
@@ -538,7 +538,7 @@ struct BarScrub: View {
                     .accessibilityHint("Торкніться або проведіть пальцем, щоб побачити час і стан у цьому місці")
                     .accessibilityAddTraits(.isButton)
                 if let p = pos {
-                    let x = p * w, t = scrubMinute(p, step: 5)
+                    let x = p * w, t = scrubHalf(p)
                     Rectangle().fill(Color.white).frame(width: 2, height: g.size.height)
                         .shadow(color: .black.opacity(0.4), radius: 1)
                         .offset(x: x - 1)
