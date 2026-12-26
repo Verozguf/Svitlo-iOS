@@ -145,6 +145,7 @@ final class Store: ObservableObject {
         guard c != boxed, AppBox.write(c) else { return }
         boxed = c
         WidgetCenter.shared.reloadAllTimelines()
+        if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
     }
     nonisolated private static let io = DispatchQueue(label: "svitlo.save", qos: .userInitiated)
     /// дочекатися запису: перед тим, як iOS приспить програму

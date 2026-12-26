@@ -10,8 +10,15 @@ import AppIntents
 struct ControlQueue: ControlConfigurationIntent {
     static var title: LocalizedStringResource = "Черга"
     static var description = IntentDescription("Для якої черги показувати стан світла.")
+    @Parameter(title: "Брати з програми", description: "Показувати перший графік із програми. Вимкніть, щоб вибрати іншу чергу.", default: true) var fromApp: Bool
     @Parameter(title: "Черга", default: .q31) var queue: QueueOpt
     @Parameter(title: "Назва", default: "") var name: String
+
+    /// перший графік програми («дім»), якщо спільна папка є; інакше вибране тут
+    var picked: (q: String, name: String) {
+        if fromApp, let p = AppBox.read()?.list.first { return (p.q, p.name) }
+        return (queue.rawValue, name)
+    }
 }
 
 struct CtlValue {
@@ -24,12 +31,13 @@ struct CtlValue {
 @available(iOS 18.0, *)
 struct CtlProvider: AppIntentControlValueProvider {
     func previewValue(configuration c: ControlQueue) -> CtlValue {
-        CtlValue(title: "Світло є", sub: "до 19:00 · " + c.queue.rawValue, icon: "lightbulb.fill", off: false)
+        CtlValue(title: "Світло є", sub: "до 19:00 · " + c.picked.q, icon: "lightbulb.fill", off: false)
     }
     func currentValue(configuration c: ControlQueue) async throws -> CtlValue {
         let (doc, _) = await loadDoc()
-        let s = QState.at(doc, q: c.queue.rawValue, name: c.name, Date(), stale: false)
-        let who = c.name.isEmpty ? c.queue.rawValue : c.name
+        let p = c.picked
+        let s = QState.at(doc, q: p.q, name: p.name, Date(), stale: false)
+        let who = p.name.isEmpty ? p.q : p.name
         let nx = s.nextText(short: true)
         return CtlValue(title: s.label,
                         sub: (nx.isEmpty ? "" : nx + " · ") + who,
