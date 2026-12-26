@@ -385,7 +385,7 @@ struct SignCard: View {
     @State private var exp = Signing.expires
     @State private var failed = false
     var body: some View {
-        card.task { await Signing.refresh(); exp = Signing.expires; failed = Signing.altFailed }
+        card.task { await Signing.refresh(force: true); exp = Signing.expires; failed = Signing.altFailed }
     }
     private func altNote(_ over: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {

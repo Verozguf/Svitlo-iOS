@@ -164,7 +164,7 @@ struct SvitloLive: Widget {
     }
 
     static func island(_ ctx: ActivityViewContext<SvitloAttributes>) -> DynamicIsland {
-        let s = ctx.state
+        let s = ctx.state.shown(stale: ctx.isStale)
         let tint: Color = s.v == 1 ? Color(hex: 0x86b6ff) : Theme.y
         return DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
@@ -242,10 +242,13 @@ struct LiveContent: View {
         if #available(iOS 18.0, *) {
             LiveFamilyView(a: a, s: s, stale: stale)
         } else {
-            LockView(a: a, s: s)
-                .activityBackgroundTint(Theme.heroBG(s.v))
-                .activitySystemActionForegroundColor(Theme.heroInk(s.v))
+            lock(s.shown(stale: stale))
         }
+    }
+    private func lock(_ x: SvitloAttributes.ContentState) -> some View {
+        LockView(a: a, s: x)
+            .activityBackgroundTint(Theme.heroBG(x.v))
+            .activitySystemActionForegroundColor(Theme.heroInk(x.v))
     }
 }
 
@@ -263,10 +266,13 @@ struct LiveFamilyView: View {
                 .activityBackgroundTint(dim ? Color.black : WatchLiveView.ground(WatchText(s, stale: stale).v))
                 .activitySystemActionForegroundColor(.white)
         } else {
-            LockView(a: a, s: s)
-                .activityBackgroundTint(Theme.heroBG(s.v))
-                .activitySystemActionForegroundColor(Theme.heroInk(s.v))
+            lock(s.shown(stale: stale))
         }
+    }
+    private func lock(_ x: SvitloAttributes.ContentState) -> some View {
+        LockView(a: a, s: x)
+            .activityBackgroundTint(Theme.heroBG(x.v))
+            .activitySystemActionForegroundColor(Theme.heroInk(x.v))
     }
 }
 

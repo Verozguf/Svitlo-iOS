@@ -756,6 +756,25 @@ final class LogicTests: XCTestCase {
         let d = WatchText(st(-1, nil, home: "Вдома світло є · з 10:36", on: true), stale: false)
         XCTAssertEqual([d.title, d.main, d.note], ["Графіка немає", "Вдома світло є", "з 10:36"])
         XCTAssertEqual(WatchText(st(-1, nil), stale: false).note, "далі")
+        // екран блокування й острів після зміни теж не лишаються зі старим станом і «0:00»
+        let s = st(1, end, home: "Вдома світла немає · з 10:36", on: false)
+        XCTAssertEqual(s.shown(stale: false), s)
+        let x = s.shown(stale: true)
+        XCTAssertEqual(x.v, 0)
+        XCTAssertNil(x.until)
+        XCTAssertEqual(x.nextText, "За графіком з " + K.tm(end))
+        XCTAssertEqual(x.home, s.home, "датчик удома лишається")
+        XCTAssertEqual(st(-1, nil).shown(stale: true).nextText, "далі")
+    }
+
+    /// від перерваного читання AltStore не лишається копії бази, решта файлів ціла
+    func testSweepAltCopies() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: dir) }
+        for n in ["alt-1", "keep"] { try fm.createDirectory(at: dir.appendingPathComponent(n), withIntermediateDirectories: true) }
+        Signing.sweep(dir)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), ["keep"])
     }
 
     /// відлік, запущений попередньою версією, читається й після оновлення програми

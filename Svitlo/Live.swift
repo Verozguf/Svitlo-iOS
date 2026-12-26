@@ -66,6 +66,12 @@ enum Live {
             state.homeOn = on
         }
         let name = store.pname(p)
+        // щойно запустили програму, датчик ще перевіряється: рядок про дім лишається, а не блимає
+        if state.home == nil, p.id == store.S.profiles.first?.id, let pw = store.power, pw.till != nil, pw.silent != true,
+           let old = acts.first(where: { $0.attributes.q == p.q && $0.attributes.name == name })?.content.state {
+            state.home = old.home
+            state.homeOn = old.homeOn
+        }
         let key = "\(p.q)|\(name)|\(v)|\(n?.t.timeIntervalSince1970 ?? 0)|\(state.nextText)|\(state.winter == true)|\(state.home ?? "")"
         if key == last && !force && !acts.isEmpty { return nil }
         let content = ActivityContent(state: state, staleDate: n?.t)

@@ -472,7 +472,7 @@ struct Orb: View {
     private let glass = "M60 22c-25 0-42 19-42 42 0 16 8 26 16 35 5 6 8 11 8 18v6h36v-6c0-7 3-12 8-18 8-9 16-19 16-35 0-23-17-42-42-42z"
 
     /// лампочка «дихає», лише коли світло є і її видно
-    private var alive: Bool { v == 0 && !idle && !reduce }
+    private var alive: Bool { v == 0 && !idle && !reduce && !calm }
     /// графіка немає: по кільцю йде промінь, лампочка похитується
     private var waits: Bool { v == -1 && !idle && !reduce && !calm }
     private func beat(_ a: Bool) {

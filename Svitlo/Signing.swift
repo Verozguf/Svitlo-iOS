@@ -32,11 +32,26 @@ enum Signing {
         return types.contains { ($0["UTTypeDescription"] as? String)?.contains("AltStore") == true }
     }
 
-    /// перечитати дату з AltStore; не вийшло — лишається те, що було
-    @MainActor static func refresh() async {
+    @MainActor private static var readAt: Date?
+    @MainActor private static var swept = false
+
+    /// Перечитати дату з AltStore; не вийшло — лишається те, що було. Нагадування перебудовуються часто,
+    /// а підпис змінюється раз на кілька днів, тож базу копіюємо не частіше ніж раз на 5 хв (force — картка в «Налаштуваннях»).
+    @MainActor static func refresh(force: Bool = false) async {
         guard embedded != nil, let dir = altFolder else { return }
+        if !force, let r = readAt, abs(r.timeIntervalSinceNow) < 300 { return }
+        if !swept { swept = true; sweep() }
+        readAt = Date()
         let ids = [Bundle.main.bundleIdentifier ?? "", "ua.svitlo.app"]
         if let d = await Task.detached(priority: .utility, operation: { Signing.altDate(in: dir, ids: ids) }).value { alt = d }
+    }
+
+    /// Програму могли закрити посеред читання: копії чужої бази не мають лишатися
+    static func sweep(_ dir: URL = FileManager.default.temporaryDirectory) {
+        let fm = FileManager.default
+        for n in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where n.hasPrefix("alt-") {
+            try? fm.removeItem(at: dir.appendingPathComponent(n))
+        }
     }
 
     private static var altFolder: URL? { Provision.folder(altGroup)?.appendingPathComponent("Database") }

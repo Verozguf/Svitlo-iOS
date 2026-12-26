@@ -18,6 +18,20 @@ struct SvitloAttributes: ActivityAttributes {
     var q: String
 }
 
+extension SvitloAttributes.ContentState {
+    /// Що показати на екрані блокування й у Динамічному острові. Час зміни минув, а телефон ще не оновив відлік:
+    /// показуємо стан за графіком, а не попередній із «0:00».
+    func shown(stale: Bool) -> Self {
+        guard stale, let u = until else { return self }
+        var x = self
+        x.v = nextV
+        x.since = u
+        x.until = nil
+        x.nextText = nextV == -1 ? "Оновиться, коли відкриєте програму" : "За графіком з " + K.tm(u)
+        return x
+    }
+}
+
 /// Що написати на Apple Watch: місця там на три короткі рядки, тож лише найважливіше.
 /// stale — час зміни минув, а телефон ще не оновив відлік: годинник уже показує стан за графіком, а не «0:00».
 struct WatchText: Equatable {
