@@ -667,8 +667,9 @@ struct PowerScrub: View {
             withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
         case .move:
             if minute != t {
+                let half = minute.map { $0 / 30 }
                 if minute == nil { withAnimation(.easeOut(duration: 0.15)) { minute = t } } else { minute = t }
-                Haptic.select()
+                if half != t / 30 { Haptic.select() }   // раз на пів години, а не на кожні 5 хв
             }
             return   // поки палець на смузі, підказка не ховається
         case .end: break

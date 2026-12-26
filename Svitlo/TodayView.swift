@@ -493,7 +493,9 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct BarScrub: View {
     let m: DayM
     let day: Date
-    @State private var minute: Int? = nil
+    @State private var pos: CGFloat? = nil     // місце риски: 0 — північ, 1 — кінець доби
+    @State private var dragging = false
+    @State private var lastHalf = -1           // легенька вібрація раз на пів години, а не на кожні 5 хв
     @State private var hideTick = 0
 
     static func tip(_ m: DayM, _ t: Int) -> String {
@@ -501,24 +503,27 @@ struct BarScrub: View {
         return fm(t) + " · " + (p[2] == 1 ? "світла немає до " : "світло є до ") + fm(min(p[1], 1440))
     }
 
+    /// Торкання — на найближчі пів години (пальцем точніше не влучити); рух — риска точно під пальцем, час з кроком 5 хв
     private func touch(_ part: CGFloat, _ phase: ScrubArea.Phase) {
-        let t = scrubMinute(part, step: 30)
         hideTick += 1
         switch phase {
         case .tap:
+            let p = CGFloat(scrubMinute(part, step: 30)) / 1440
             Haptic.tap()
-            withAnimation(.easeOut(duration: 0.15)) { minute = (minute == t ? nil : t) }
+            withAnimation(.easeOut(duration: 0.15)) { pos = pos.map { abs($0 - p) < 0.001 } == true ? nil : p }
         case .move:
-            if minute != t {
-                if minute == nil { withAnimation(.easeOut(duration: 0.15)) { minute = t } } else { minute = t }
-                Haptic.select()
+            let half = scrubMinute(part, step: 30)
+            if dragging { pos = part } else {
+                dragging = true
+                withAnimation(.easeOut(duration: 0.15)) { pos = part }
             }
+            if half != lastHalf { lastHalf = half; Haptic.select() }
             return   // поки палець на смузі, підказка не ховається
-        case .end: break
+        case .end: dragging = false
         }
         let tick = hideTick
         DispatchQueue.main.asyncAfter(deadline: .now() + (phase == .tap ? 6 : 3)) {
-            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { minute = nil } }
+            if tick == hideTick { withAnimation(.easeIn(duration: 0.2)) { pos = nil } }
         }
     }
 
@@ -532,15 +537,15 @@ struct BarScrub: View {
                     .accessibilityLabel("Смуга дня")
                     .accessibilityHint("Торкніться або проведіть пальцем, щоб побачити час і стан у цьому місці")
                     .accessibilityAddTraits(.isButton)
-                if let t = minute {
-                    let x = CGFloat(t) / 1440 * w
+                if let p = pos {
+                    let x = p * w, t = scrubMinute(p, step: 5)
                     Rectangle().fill(Color.white).frame(width: 2, height: g.size.height)
                         .shadow(color: .black.opacity(0.4), radius: 1)
                         .offset(x: x - 1)
                         .allowsHitTesting(false)
                     let txt = BarScrub.tip(m, t)
                     Text(txt)
-                        .font(AppFont.manrope(14, .bold)).foregroundColor(Theme.ink)
+                        .font(AppFont.manrope(14, .bold)).monospacedDigit().foregroundColor(Theme.ink)
                         .lineLimit(1).fixedSize()
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Theme.card, in: Capsule())
